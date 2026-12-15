@@ -1,0 +1,205 @@
+{
+  "theme": {
+    "name": "Clean Industrial Warehouse",
+    "mode": "light_default_with_dark_toggle",
+    "description": "High-contrast clean industrial aesthetic tailored for power plant warehouse ULPLTD Sei Raya - PT PLN Nusantara Power UP Kapuas. Sharp data density, tactile status indicators, and robust monospace stockcode badges."
+  },
+  "colors": {
+    "surfaces": [
+      {
+        "name": "page",
+        "kind": "solid",
+        "bg": "#F8FAFC",
+        "on_bg": "#0F172A",
+        "on_bg_muted": "#475569",
+        "roles": {
+          "link": "#0284C7",
+          "error": "#DC2626",
+          "success": "#16A34A",
+          "warning": "#D97706"
+        }
+      },
+      {
+        "name": "panel",
+        "kind": "solid",
+        "bg": "#FFFFFF",
+        "on_bg": "#0F172A",
+        "on_bg_muted": "#64748B",
+        "roles": {
+          "link": "#0284C7",
+          "error": "#DC2626",
+          "success": "#16A34A",
+          "warning": "#D97706"
+        }
+      },
+      {
+        "name": "sidebar",
+        "kind": "solid",
+        "bg": "#0F294A",
+        "on_bg": "#FFFFFF",
+        "on_bg_muted": "#94A3B8",
+        "roles": {
+          "link": "#38BDF8",
+          "error": "#F87171",
+          "success": "#4ADE80",
+          "warning": "#FBBF24"
+        }
+      },
+      {
+        "name": "inverse",
+        "kind": "solid",
+        "bg": "#0B192C",
+        "on_bg": "#F8FAFC",
+        "on_bg_muted": "#94A3B8",
+        "roles": {
+          "link": "#38BDF8",
+          "error": "#F87171",
+          "success": "#4ADE80",
+          "warning": "#FBBF24"
+        }
+      },
+      {
+        "name": "hero",
+        "kind": "image",
+        "contrast_against": "#081326",
+        "guarantee": "scrim: linear-gradient(135deg, rgba(15,41,74,0.92) 0%, rgba(11,25,44,0.88) 100%)",
+        "on_bg": "#FFFFFF",
+        "on_bg_muted": "#CBD5E1",
+        "roles": {
+          "link": "#38BDF8",
+          "error": "#F87171",
+          "success": "#4ADE80",
+          "warning": "#FBBF24"
+        }
+      },
+      {
+        "name": "badge_safe",
+        "kind": "solid",
+        "bg": "#DCFCE7",
+        "on_bg": "#14532D",
+        "on_bg_muted": "#166534"
+      },
+      {
+        "name": "badge_low",
+        "kind": "solid",
+        "bg": "#FEF3C7",
+        "on_bg": "#78350F",
+        "on_bg_muted": "#92400E"
+      },
+      {
+        "name": "badge_critical",
+        "kind": "solid",
+        "bg": "#FEE2E2",
+        "on_bg": "#7F1D1D",
+        "on_bg_muted": "#991B1B"
+      },
+      {
+        "name": "badge_location",
+        "kind": "solid",
+        "bg": "#E0F2FE",
+        "on_bg": "#0369A1",
+        "on_bg_muted": "#0284C7"
+      }
+    ],
+    "accent": "#0284C7",
+    "on_accent": "#FFFFFF",
+    "pln_brand": {
+      "deep_navy": "#0F294A",
+      "cyan_electric": "#0284C7",
+      "amber_warning": "#F59E0B",
+      "dark_surface": "#0B192C",
+      "border_subtle": "#E2E8F0"
+    }
+  },
+  "typography": {
+    "font_family_heading": "Outfit, sans-serif",
+    "font_family_body": "DM Sans, sans-serif",
+    "font_family_mono": "JetBrains Mono, monospace",
+    "css_import": "@import \"@fontsource-variable/outfit\";\n@import \"@fontsource-variable/dm-sans\";\n@import \"@fontsource-variable/jetbrains-mono\";",
+    "scale_px": {
+      "display": 52,
+      "h1": 40,
+      "h2": 30,
+      "h3": 22,
+      "body": 16,
+      "caption": 14
+    },
+    "rules": {
+      "stockcode_badges": "font-mono font-bold tracking-wider text-xs uppercase",
+      "location_tags": "font-mono font-semibold tracking-tight text-xs",
+      "kpi_numbers": "font-heading font-black tracking-tight text-3xl md:text-4xl"
+    }
+  },
+  "entry_surfaces": {
+    "/login": "split hero — industrial power plant branding & status left, enterprise authentication card with remember-me and role selection right",
+    "/": "dashboard overview — collapsible sidebar left, sticky search/scanner header top, KPI metric grid + quick action card + stock chart middle",
+    "/materials": "master material catalog — filter bar + 1-click card/table switcher + material grid with zoomable thumbnails, location chips, and fast action triggers",
+    "/transactions": "multi-item warehouse transaction studio — live barcode scanner input, duplicate-WO alert banner, transaction cart, before->after stock review modal",
+    "/label-studio": "batch QR/Barcode label generator — thermal sticker preset selector, customizable print preview grid, 1-click browser print formatting",
+    "/bin-cards": "digital bin card timeline — material selector, opening balance, chronologically locked debit/credit ledger with Indonesian date formats"
+  },
+  "layouts": {
+    "desktop": {
+      "type": "collapsible_sidebar_with_sticky_header",
+      "sidebar_width": "w-64",
+      "sidebar_collapsed_width": "w-20",
+      "header_height": "h-16",
+      "content_padding": "p-6 md:p-8"
+    },
+    "mobile": {
+      "type": "bottom_nav_with_fab_scanner",
+      "bottom_nav_height": "h-16",
+      "fab_scanner_position": "bottom-6 right-6 or center-docked in bottom bar",
+      "content_padding": "p-4 pb-24"
+    }
+  },
+  "image_urls": {
+    "login_hero_bg": "https://images.unsplash.com/photo-1578776349090-de61da00ff1a?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzNzl8MHwxfHNlYXJjaHwxfHxwb3dlciUyMHBsYW50JTIwZ2VuZXJhdG9yJTIwaW5kdXN0cmlhbHxlbnwwfHx8fDE3OTQ4ODQ0NjB8MA&ixlib=rb-4.1.0&q=85",
+    "generator_asset_preview": "https://images.pexels.com/photos/31973806/pexels-photo-31973806.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+    "warehouse_rack_interior": "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxNzV8MHwxfHNlYXJjaHwyfHx3YXJlaG91c2UlMjBpbmR1c3RyaWFsJTIwc3BhcmUlMjBwYXJ0c3xlbnwwfHx8fDE3OTQ4ODQ0NjR8MA&ixlib=rb-4.1.0&q=85",
+    "warehouse_bins_storage": "https://images.pexels.com/photos/40265223/pexels-photo-40265223.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+    "spare_parts_category": "https://images.pexels.com/photos/4238222/pexels-photo-4238222.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+  },
+  "component_structure": {
+    "shell": "/app/frontend/src/components/layout/AppShell.tsx",
+    "header": "/app/frontend/src/components/layout/TopHeader.tsx",
+    "sidebar": "/app/frontend/src/components/layout/Sidebar.tsx",
+    "mobile_nav": "/app/frontend/src/components/layout/MobileBottomNav.tsx",
+    "scanner_modal": "/app/frontend/src/components/scanner/BarcodeScannerModal.tsx",
+    "material_card": "/app/frontend/src/components/materials/MaterialCard.tsx",
+    "material_table": "/app/frontend/src/components/materials/MaterialTable.tsx",
+    "transaction_cart": "/app/frontend/src/components/transactions/TransactionCart.tsx",
+    "stock_review_modal": "/app/frontend/src/components/transactions/StockReviewModal.tsx",
+    "label_print_preview": "/app/frontend/src/components/labels/LabelPrintStudio.tsx",
+    "bin_card_view": "/app/frontend/src/components/bincard/BinCardLedger.tsx"
+  },
+  "motion": {
+    "preset": "tactile_micro_interactions",
+    "button_press": "active:scale-[0.98] transition-transform duration-100 ease-out",
+    "card_hover": "hover:shadow-md hover:border-sky-300 dark:hover:border-sky-700 transition-all duration-200",
+    "drawer_transition": "transition-transform duration-300 ease-in-out",
+    "respect_reduced_motion": "motion-reduce:transition-none motion-reduce:transform-none"
+  },
+  "accessibility": {
+    "standards": "WCAG 2.1 AA compliant text contrast across all surfaces",
+    "data_testid_convention": "kebab-case functional IDs on all buttons, inputs, modals, tabs, and status cards",
+    "focus_rings": "focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 outline-none"
+  },
+  "localization_cues": {
+    "default_language": "id (Bahasa Indonesia)",
+    "supported_languages": ["id", "en"],
+    "currency_format": "IDR (Rp)",
+    "date_format": "DD/MM/YYYY or DD MMM YYYY (e.g. 24 Agu 2026)",
+    "unit_defaults": ["PCS", "SET", "DRUM", "LITER", "METER", "KG", "BOX", "ROLL", "UNIT"]
+  },
+  "instructions_to_main_agent": [
+    "Follow the PLN Nusantara Power UP Kapuas / ULPLTD Sungai Raya branding: Deep Navy (#0F294A) primary anchor, Electric Sky/Cyan (#0284C7) interactive accent, Amber/Yellow (#F59E0B) alerts.",
+    "Implement high-density, clean warehouse UI: ensure Stockcodes use JetBrains Mono badges, location chips clearly show Gudang-Rak-Bin hierarchies.",
+    "Implement the Anti-Duplicate Work Order (WO) warning banner in red with real-time validation before submitting transactions.",
+    "Stock movement reviews must display intuitive 'Before -> After' stock delta visualizers with status transition indicator badges.",
+    "Include simulated barcode/QR scanner modal with camera stream simulation, beep feedback, and manual stockcode fallback input.",
+    "Support dual view modes on Master Material (Grid Card view & Dense Table view) with persistent local storage or state switcher.",
+    "Include Label Print Studio with thermal sticker presets (50x30mm, 70x40mm, 100x50mm) and browser-ready `@media print` CSS.",
+    "Ensure all interactive elements have data-testid attributes (e.g. data-testid=\"material-search-input\", data-testid=\"btn-scan-barcode\", data-testid=\"btn-submit-transaction\")."
+  ]
+}
