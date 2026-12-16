@@ -43,6 +43,61 @@ export default function Materials() {
     onSuccess: () => { toast.success("Material dihapus"); setTargetDelete(null); qc.invalidateQueries({ queryKey: ["materials"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); },
     onError: (e) => toast.error(errMsg(e)),
   });
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+
+const visibleMaterials = list.data ?? [];
+
+const visibleIds = visibleMaterials.map((m) => m.id);
+const allVisibleSelected =
+  visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+
+const toggleSelectOne = (id: string) => {
+  setSelectedIds((prev) =>
+    prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+  );
+};
+
+const toggleSelectAllVisible = () => {
+  if (allVisibleSelected) {
+    setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+  } else {
+    setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+  }
+};
+
+const bulkDelete = useMutation({
+  mutationFn: async (ids: string[]) => {
+    let deletedCount = 0;
+    const failedItems: string[] = [];
+
+    for (const id of ids) {
+      try {
+        await apiDelete(`/materials/${id}`);
+        deletedCount += 1;
+      } catch {
+        const mat = visibleMaterials.find((m) => m.id === id);
+        failedItems.push(mat?.stockcode ?? id);
+      }
+    }
+
+    return { deletedCount, failedItems };
+  },
+  onSuccess: ({ deletedCount, failedItems }) => {
+    setBulkConfirmOpen(false);
+    setSelectedIds((prev) => prev.filter((id) => failedItems.includes(id)));
+    qc.invalidateQueries({ queryKey: ["materials"] });
+    qc.invalidateQueries({ queryKey: ["dashboard"] });
+
+    if (deletedCount > 0) {
+      toast.success(`${deletedCount} material berhasil dihapus`);
+    }
+    if (failedItems.length > 0) {
+      toast.error(`Gagal menghapus ${failedItems.length} item: ${failedItems.join(", ")}`);
+    }
+  },
+  onError: (e) => toast.error(errMsg(e)),
+});
   const setV = (v: "card" | "table") => { localStorage.setItem("sigapra_view", v); setView(v); };
   const admin = isAdmin(me?.role);
   const items = list.isError ? [] : list.data ?? [];
@@ -109,27 +164,71 @@ export default function Materials() {
         </div>
       ) : (
         <Card className="p-0" data-testid="material-table">
+          {selectedIds.length > 0 && (
+  <div className="mb-3 flex items-center justify-between rounded-xl border border-red-200 bg-red-50/80 px-4 py-2.5 text-sm">
+    <span className="font-medium text-red-900">
+      {selectedIds.length} material dipilih
+    </span>
+    <div className="flex items-center gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={bulkDelete.isPending}
+        onClick={() => setSelectedIds([])}
+      >
+        Batal Pilih
+      </Button>
+      <Button
+        type="button"
+        variant="destructive"
+        size="sm"
+        disabled={bulkDelete.isPending}
+        onClick={() => setBulkConfirmOpen(true)}
+      >
+        Hapus Terpilih ({selectedIds.length})
+      </Button>
+    </div>
+  </div>
+)}
           <Table>
             <TableHeader>
+            <TableHead className="w-10">
+              <input
+              type="checkbox"
+              checked={allVisibleSelected}
+              onChange={toggleSelectAllVisible}
+              aria-label="Pilih semua material"
+              />
+              </TableHead>
               <TableRow className="bg-muted/60">
                 <TableHead className="w-16">Foto</TableHead><TableHead>Stockcode</TableHead><TableHead>Material & Spesifikasi</TableHead>
                 <TableHead>Kategori</TableHead><TableHead>Lokasi</TableHead><TableHead className="text-right">Stok</TableHead><TableHead>Status</TableHead><TableHead>Aksi</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {items.map((m) => (
-                <TableRow key={m.id} data-testid={`material-row-${m.stockcode}`}>
-                  <TableCell><Thumb m={m} className="size-11" /></TableCell>
-                  <TableCell><CodeBadge code={m.stockcode} />{m.barcode && <p className="mt-1 font-mono text-[10px] text-muted-foreground">{m.barcode}</p>}</TableCell>
-                  <TableCell className="max-w-72"><p className="truncate font-semibold">{m.name}</p><p className="truncate text-xs text-muted-foreground">{m.spec}</p></TableCell>
-                  <TableCell className="text-sm">{m.category}</TableCell>
-                  <TableCell><LocationTag loc={m.location} /></TableCell>
-                  <TableCell className="text-right font-mono font-bold">{fmtNum(m.stock)} <span className="text-xs font-normal text-muted-foreground">{m.unit}</span><p className="text-[10px] font-normal text-muted-foreground">min {fmtNum(m.min_stock)}</p></TableCell>
-                  <TableCell><StatusBadge status={m.status} /></TableCell>
-                  <TableCell>{actions(m)}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
+            
+                    <TableBody>
+          {items.map((m) => (
+            <TableRow key={m.id} data-testid={`material-row-${m.stockcode}`}>
+              <TableCell className="w-10">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.includes(m.id)}
+                  onChange={() => toggleSelectOne(m.id)}
+                  aria-label={`Pilih ${m.name}`}
+                />
+              </TableCell>
+              <TableCell><Thumb m={m} className="size-11" /></TableCell>
+              <TableCell><CodeBadge code={m.stockcode} />{m.barcode && <p className="mt-1 font-mono text-[10px] text-muted-foreground">{m.barcode}</p>}</TableCell>
+              <TableCell className="max-w-72"><p className="truncate font-semibold">{m.name}</p><p className="truncate text-xs text-muted-foreground">{m.spec}</p></TableCell>
+              <TableCell className="text-sm">{m.category}</TableCell>
+              <TableCell><LocationTag loc={m.location} /></TableCell>
+              <TableCell className="text-right font-mono font-bold">{fmtNum(m.stock)} <span className="text-xs font-normal text-muted-foreground">{m.unit}</span></TableCell>
+              <TableCell><StatusBadge status={m.status} /></TableCell>
+              <TableCell>{actions(m)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
           </Table>
         </Card>
       )}
