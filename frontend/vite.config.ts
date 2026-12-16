@@ -1,4 +1,5 @@
 import path from "node:path";
+import fs from "node:fs"
 import { defineConfig, type UserConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -43,7 +44,30 @@ export default defineConfig(async () => {
       ...(visualEditsDisabled ? [] : [visualEdits()]),
       // No isServe guard: this factory takes no ConfigEnv arg, so build purity here rests
       // on the package's own `apply: "serve"`.
-      ...(emergentOverlay ? [emergentOverlay] : []),
+      ...(emergentOverlay ? [emergentOverlay] : []), {
+  name: "case-insensitive-path-fallback",
+  resolveId(source, importer) {
+    if (!importer || source.startsWith("\0")) return null;
+    const baseDir = path.dirname(importer);
+    const candidates = [
+      path.resolve(baseDir, source),
+      path.resolve(__dirname, "src", source.replace(/^@\//, "")),
+    ];
+    for (const candidate of candidates) {
+      const parentDir = path.dirname(candidate);
+      const targetName = path.basename(candidate).toLowerCase();
+      if (!fs.existsSync(parentDir)) continue;
+      const match = fs
+        .readdirSync(parentDir)
+        .find((entry) => entry.replace(/\.(tsx?|jsx?)$/, "").toLowerCase() === targetName);
+      if (match) {
+        return path.resolve(parentDir, match);
+      }
+    }
+    return null;
+  },
+}
+
     ],
     resolve: {
       alias: [
