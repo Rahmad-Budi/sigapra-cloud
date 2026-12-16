@@ -15,8 +15,23 @@ import { useT } from "@/lib/i18n";
 import { useDebounced } from "@/lib/scan";
 import { cn } from "@/lib/utils";
 import type { Transaction } from "@/lib/types";
+import { apiDelete } from "@/lib/api";
+import ConfirmDialog from "@/components/ConfirmDialog";
 
 export default function Transactions() {
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+
+const clearAllTx = useMutation({
+  mutationFn: () => apiDelete<{ deleted_count: number }>("/transactions"),
+  onSuccess: (res) => {
+    setClearConfirmOpen(false);
+    qc.invalidateQueries({ queryKey: ["transactions"] });
+    qc.invalidateQueries({ queryKey: ["materials"] });
+    qc.invalidateQueries({ queryKey: ["dashboard"] });
+    toast.success(`${res.deleted_count} riwayat transaksi dibersihkan & stok disesuaikan`);
+  },
+  onError: (e) => toast.error(errMsg(e)),
+});
   const { t } = useT();
   const b = useBranding();
   const { data: me } = useMe();

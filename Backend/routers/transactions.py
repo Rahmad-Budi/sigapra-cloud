@@ -1,9 +1,7 @@
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
-
 from fastapi import APIRouter, HTTPException
-
 from lib.auth import ANY, ROLE_LABEL, TZ, WRITERS, audit, now_iso, range_bounds
 from lib.db import db
 from models.schemas import CategoryCount, ChartPoint, Dashboard, Today, Transaction, TxIn, TxItemIn, WoCheck
@@ -104,6 +102,60 @@ async def get_tx(id: str, _: dict = ANY):
         raise HTTPException(404, "Transaksi tidak ditemukan")
     return Transaction(**d)
 
+async def _rollback_and_delete_tx(tx_id: str, user: dict) -> bool:
+    tx = await db.transactions.find_one({"id": tx_id}, {"_id": 0})
+    if not tx:
+        return False
+
+    tx_type = tx.get("type")
+    should_revert_stock = tx_type in ("IN", "OUT") or (
+        tx_type == "LOAN" and tx.get("loan_status") == "ACTIVE"
+    )
+
+    if should_revert_stock:
+        for item in tx.get("items", []):
+            mid = item.get("material_id")
+            qty = float(item.get("qty", 0))
+            if not mid or qty <= 0:
+                continue
+            mat = await db.materials.find_one({"id": mid}, {"_id": 0})
+            if mat:
+                current_stock = float(mat.get("stock", 0))
+                reverted = current_stock - qty if tx_type == "IN" else current_stock + qty
+                reverted = max(0.0, reverted)
+                await db.materials.update_one(
+                    {"id": mid},
+                    {"$set": {"stock": reverted, "updated_at": now_iso()}},
+                )
+
+    await db.bin_cards.delete_many({"tx_id": tx_id})
+    await db.transactions.delete_one({"id": tx_id})
+    await audit(
+        user,
+        "DELETE",
+        "transaction",
+        tx_id,
+        f"Hapus transaksi {tx.get('number', tx_id)} ({tx_type})",
+    )
+    return True
+
+
+@router.delete("/transactions/{id}")
+async def delete_tx(id: str, user: dict = WRITERS):
+    ok = await _rollback_and_delete_tx(id, user)
+    if not ok:
+        raise HTTPException(404, "Transaksi tidak ditemukan")
+    return {"deleted": True, "id": id}
+
+
+@router.delete("/transactions")
+async def clear_all_tx(user: dict = WRITERS):
+    all_txs = await db.transactions.find({}, {"_id": 0, "id": 1}).to_list(5000)
+    deleted_count = 0
+    for t in all_txs:
+        if await _rollback_and_delete_tx(t["id"], user):
+            deleted_count += 1
+    return {"deleted_count": deleted_count}
 
 @router.post("/transactions/{id}/return", response_model=Transaction)
 async def return_loan(id: str, u: dict = WRITERS):
