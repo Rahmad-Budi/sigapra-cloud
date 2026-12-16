@@ -17,7 +17,6 @@ import { cn } from "@/lib/utils";
 import type { Transaction } from "@/lib/types";
 import { apiDelete } from "@/lib/api";
 import ConfirmDialog from "@/components/ConfirmDialog";
-
 export default function Transactions() {
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
