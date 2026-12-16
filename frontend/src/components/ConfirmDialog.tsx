@@ -1,9 +1,8 @@
 import { useEffect } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle } from "lucide-react"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -63,20 +62,13 @@ export default function ConfirmDialog({
             </DialogHeader>
           </div>
 
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => onOpenChange(false)}
-            aria-label="Tutup dialog"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50 dark:hover:bg-slate-800"
-          >
-            <X className="h-4 w-4" />
-          </button>
+
         </div>
 
-        <DialogDescription as="div" className="mt-4 rounded-xl bg-slate-50 p-3.5 text-sm leading-relaxed text-slate-700 dark:bg-slate-800/70 dark:text-slate-200">
+        <div className="mt-4 rounded-xl bg-slate-50 p-3.5 text-sm leading-relaxed text-slate-700 dark:bg-slate-800/70 dark:text-slate-200">
   {description}
-</DialogDescription>
+</div>
+
 
         <DialogFooter className="mt-6 flex flex-row justify-end gap-2 sm:space-x-0">
           <Button
