@@ -16,12 +16,14 @@ import { canWrite, CATEGORIES, fmtNum, isAdmin, UNITS, useMe } from "@/lib/app";
 import { useT } from "@/lib/i18n";
 import { useDebounced, useScan } from "@/lib/scan";
 import { cn } from "@/lib/utils";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import type { FileOut, ImportPreview, ImportResult, Material, MaterialIn } from "@/lib/types";
 
 const EMPTY: MaterialIn = { stockcode: "", barcode: "", name: "", spec: "", category: "Mechanical", warehouse: "GUDANG A", rack: "", bin: "", unit: "PCS", stock: 0, min_stock: 0, photo_id: null };
 const STATUS_OPTS = [{ value: "ALL", label: "Semua Status" }, { value: "SAFE", label: "Aman" }, { value: "LOW", label: "Menipis" }, { value: "CRITICAL", label: "Kritis / Kosong" }];
 
 export default function Materials() {
+  const [targetDelete, setTargetDelete] = useState<Material | null>(null);
   const { t } = useT();
   const { data: me } = useMe();
   const qc = useQueryClient();
@@ -36,9 +38,9 @@ export default function Materials() {
   const dq = useDebounced(q, 250);
   const params = { q: dq, category: cat === "ALL" ? "" : cat, status: status === "ALL" ? "" : status };
   const list = useQuery({ queryKey: ["materials", params], queryFn: () => apiGet<Material[]>(`/materials?${new URLSearchParams(params)}`) });
-  const del = useMutation({
+    const del = useMutation({
     mutationFn: (id: string) => apiDelete(`/materials/${id}`),
-    onSuccess: () => { toast.success("Material dihapus"); qc.invalidateQueries({ queryKey: ["materials"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); },
+    onSuccess: () => { toast.success("Material dihapus"); setTargetDelete(null); qc.invalidateQueries({ queryKey: ["materials"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); },
     onError: (e) => toast.error(errMsg(e)),
   });
   const setV = (v: "card" | "table") => { localStorage.setItem("sigapra_view", v); setView(v); };
@@ -52,7 +54,7 @@ export default function Materials() {
       {canWrite(me?.role) && <Link to={`/labels?ids=${m.id}`} title="Cetak Label" data-testid={`material-label-${m.stockcode}`} className="inline-flex size-8 items-center justify-center rounded-md border hover:bg-muted"><Printer className="size-4" /></Link>}
       {admin && <Button size="icon-sm" variant="outline" title="Ubah" data-testid={`material-edit-${m.stockcode}`} onClick={() => setEditing(m)}><Pencil /></Button>}
       {admin && <Button size="icon-sm" variant="outline" title="Hapus" data-testid={`material-delete-${m.stockcode}`} className="text-red-600"
-        onClick={() => window.confirm(`Hapus material ${m.stockcode} - ${m.name}?`) && del.mutate(m.id)}><Trash2 /></Button>}
+  onClick={() => setTargetDelete(m)}><Trash2 /></Button>}
     </div>
   );
 
@@ -131,6 +133,17 @@ export default function Materials() {
           </Table>
         </Card>
       )}
+    <ConfirmDialog
+  open={!!targetDelete}
+  loading={del.isPending}
+  title="Hapus Material?"
+  confirmText="Ya, Hapus"
+  cancelText="Batal"
+  onOpenChange={(open) => { if (!open && !del.isPending) setTargetDelete(null); }}
+  onConfirm={() => { if (targetDelete) del.mutate(targetDelete.id); }}
+  description={<>Yakin ingin menghapus material <b>{targetDelete?.stockcode} - {targetDelete?.name}</b>?</>}
+/>
+```[cite: 13]
       {editing && <MaterialForm initial={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
     </div>
