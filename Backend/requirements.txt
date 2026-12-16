@@ -9,3 +9,4 @@ passlib[bcrypt]
 openpyxl
 requests
 python-multipart
+python-docx
