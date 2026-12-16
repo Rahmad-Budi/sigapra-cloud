@@ -8,3 +8,4 @@ PyJWT
 passlib[bcrypt]
 openpyxl
 requests
+python-multipart
