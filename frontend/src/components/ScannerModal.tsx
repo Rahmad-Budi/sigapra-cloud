@@ -1,10 +1,30 @@
 import { useEffect, useState } from "react";
-import { Html5Qrcode } from "html5-qrcode";
+import * as Html5QrcodePkg from "html5-qrcode";
 import { Camera, Keyboard, ScanLine } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { beep } from "@/lib/scan";
+
+function getHtml5QrcodeConstructor() {
+  const pkg = Html5QrcodePkg as unknown as {
+    Html5Qrcode?: new (elementId: string, verbose?: boolean) => {
+      start: (...args: unknown[]) => Promise<unknown>;
+      stop: () => Promise<unknown>;
+      clear: () => Promise<void> | void;
+      isScanning?: boolean;
+    };
+    default?: {
+      Html5Qrcode?: new (elementId: string, verbose?: boolean) => {
+        start: (...args: unknown[]) => Promise<unknown>;
+        stop: () => Promise<unknown>;
+        clear: () => Promise<void> | void;
+        isScanning?: boolean;
+      };
+    };
+  };
+  return pkg.Html5Qrcode ?? pkg.default?.Html5Qrcode;
+}
 
 export default function ScannerModal({ open, onOpenChange, onDetected }: {
   open: boolean; onOpenChange: (o: boolean) => void; onDetected: (code: string) => void;
@@ -14,27 +34,42 @@ export default function ScannerModal({ open, onOpenChange, onDetected }: {
 
   useEffect(() => {
     if (!open) return;
-    let scanner: Html5Qrcode | null = null;
+
+    let scanner: any = null;
     let done = false;
+
     const timer = setTimeout(async () => {
       try {
-        scanner = new Html5Qrcode("sigapra-scanner-region");
-        await scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 260, height: 150 } }, (text) => {
-          if (done) return;
-          done = true;
-          beep();
-          onDetected(text.trim());
-        }, () => {});
+        const Html5QrcodeCtor = getHtml5QrcodeConstructor();
+        if (!Html5QrcodeCtor) {
+          setCam("error");
+          return;
+        }
+        scanner = new Html5QrcodeCtor("sigapra-scanner-region");
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 260, height: 150 } },
+          (text: string) => {
+            if (done) return;
+            done = true;
+            beep();
+            onDetected(text.trim());
+          },
+          () => {}
+        );
         setCam("on");
       } catch {
         setCam("error");
       }
     }, 200);
+
     return () => {
       clearTimeout(timer);
       done = true;
       setCam("idle");
-      if (scanner?.isScanning) scanner.stop().then(() => scanner?.clear()).catch(() => {});
+      if (scanner?.isScanning) {
+        scanner.stop().then(() => scanner?.clear()).catch(() => {});
+      }
     };
   }, [open, onDetected]);
 
