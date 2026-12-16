@@ -12,6 +12,31 @@ type ScannerInstance = {
   isScanning?: boolean;
 };
 
+type Html5QrcodeCtorType = new (elementId: string) => ScannerInstance;
+
+function loadHtml5QrcodeScript(): Promise<Html5QrcodeCtorType | undefined> {
+  const w = window as unknown as { Html5Qrcode?: Html5QrcodeCtorType };
+  if (w.Html5Qrcode) return Promise.resolve(w.Html5Qrcode);
+
+  return new Promise((resolve) => {
+    const existing = document.querySelector('script[data-html5-qrcode="true"]') as HTMLScriptElement | null;
+    if (existing) {
+      existing.addEventListener("load", () => resolve(w.Html5Qrcode), { once: true });
+      existing.addEventListener("error", () => resolve(undefined), { once: true });
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = "/html5-qrcode.min.js";
+    script.async = true;
+    script.dataset.html5Qrcode = "true";
+    script.onload = () => resolve(w.Html5Qrcode);
+    script.onerror = () => resolve(undefined);
+    document.head.appendChild(script);
+    { find: /^html5-qrcode$/, replacement: path.resolve(rootDir, "./src/lib/html5-qrcode-stub.ts") },
+  });
+}
+
 export default function ScannerModal({
   open,
   onOpenChange,
@@ -32,13 +57,9 @@ export default function ScannerModal({
 
     const timer = setTimeout(async () => {
       try {
-        const mod = (await import("html5-qrcode")) as unknown as {
-          Html5Qrcode?: new (elementId: string) => ScannerInstance;
-          default?: { Html5Qrcode?: new (elementId: string) => ScannerInstance };
-        };
-        const Html5QrcodeCtor = mod.Html5Qrcode ?? mod.default?.Html5Qrcode;
-        if (!Html5QrcodeCtor) {
-          setCam("error");
+        const Html5QrcodeCtor = await loadHtml5QrcodeScript();
+        if (!Html5QrcodeCtor || done) {
+          if (!done) setCam("error");
           return;
         }
 
@@ -54,9 +75,9 @@ export default function ScannerModal({
           },
           () => {}
         );
-        setCam("on");
+        if (!done) setCam("on");
       } catch {
-        setCam("error");
+        if (!done) setCam("error");
       }
     }, 200);
 
