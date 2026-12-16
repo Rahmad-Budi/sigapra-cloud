@@ -47,7 +47,7 @@ export default defineConfig(async () => {
       // on the package's own `apply: "serve"`.
       ...(emergentOverlay ? [emergentOverlay] : []), {
   name: "case-insensitive-path-fallback",
-enforce: "pre",}
+enforce: "pre",
 resolveId(source, importer) {
   try {
     if (!importer || source.startsWith("\0")) return null;
@@ -107,7 +107,7 @@ resolveId(source, importer) {
     return null;
   }
 },
-
+      }
     ],
     resolve: {
       alias: [
