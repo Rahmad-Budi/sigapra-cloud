@@ -45,69 +45,72 @@ export default defineConfig(async () => {
       ...(visualEditsDisabled ? [] : [visualEdits()]),
       // No isServe guard: this factory takes no ConfigEnv arg, so build purity here rests
       // on the package's own `apply: "serve"`.
-      ...(emergentOverlay ? [emergentOverlay] : []), {
+      ...(emergentOverlay ? [emergentOverlay] : []),
+{
   name: "case-insensitive-path-fallback",
-enforce: "pre",
-resolveId(source, importer) {
-  try {
-    if (!importer || source.startsWith("\0")) return null;
-    const resolvedBase = source.startsWith("@/")
-      ? path.resolve(rootDir, "src", source.slice(2))
-      : source.startsWith(".")
-        ? path.resolve(path.dirname(importer), source)
-        : null;
-    if (!resolvedBase) return null;
+  enforce: "pre",
+  resolveId(source, importer) {
+    try {
+      if (!importer || source.startsWith("\0")) return null;
+      const resolvedBase = source.startsWith("@/")
+        ? path.resolve(rootDir, "src", source.slice(2))
+        : source.startsWith(".")
+          ? path.resolve(path.dirname(importer), source)
+          : null;
+      if (!resolvedBase) return null;
 
-    const relFromRoot = path.relative(rootDir, resolvedBase);
-    if (relFromRoot.startsWith("..")) return null;
+      const relFromRoot = path.relative(rootDir, resolvedBase);
+      if (relFromRoot.startsWith("..")) return null;
 
-    const segments = relFromRoot.split(path.sep).filter(Boolean);
-    let currentPath = rootDir;
+      const segments = relFromRoot.split(path.sep).filter(Boolean);
+      let currentPath = rootDir;
 
-    for (let i = 0; i < segments.length; i++) {
-      if (!fs.existsSync(currentPath) || !fs.statSync(currentPath).isDirectory()) {
-        return null;
-      }
-      const seg = segments[i];
-      const segLower = seg.toLowerCase();
-      const entries = fs.readdirSync(currentPath);
-      const isLast = i === segments.length - 1;
-
-      const matched = entries.find((entry) => {
-        if (!isLast) return entry.toLowerCase() === segLower;
-        const cleanName = entry.replace(/\.(tsx?|jsx?|d\.ts|mjs|cjs|json)$/i, "").toLowerCase();
-        return entry.toLowerCase() === segLower || cleanName === segLower;
-      });
-
-      if (!matched) {
-        if (isLast) {
-          const subDir = path.join(currentPath, seg);
-          if (fs.existsSync(subDir) && fs.statSync(subDir).isDirectory()) {
-            const subIndex = fs
-              .readdirSync(subDir)
-              .find((entry) => /^index\.(tsx?|jsx?)$/i.test(entry));
-            if (subIndex) return path.join(subDir, subIndex);
-          }
-          const indexMatch = entries.find((entry) => /^index\.(tsx?|jsx?)$/i.test(entry));
-          if (indexMatch) return path.join(currentPath, indexMatch);
+      for (let i = 0; i < segments.length; i++) {
+        if (!fs.existsSync(currentPath) || !fs.statSync(currentPath).isDirectory()) {
+          return null;
         }
-        return null;
+        const seg = segments[i];
+        const segLower = seg.toLowerCase();
+        const entries = fs.readdirSync(currentPath);
+        const isLast = i === segments.length - 1;
+
+        const matched = entries.find((entry) => {
+          if (!isLast) return entry.toLowerCase() === segLower;
+          const cleanName = entry.replace(/\.(tsx?|jsx?|d\.ts|mjs|cjs|json)$/i, "").toLowerCase();
+          return entry.toLowerCase() === segLower || cleanName === segLower;
+        });
+
+        if (!matched) {
+          if (isLast) {
+            const subDir = path.join(currentPath, seg);
+            if (fs.existsSync(subDir) && fs.statSync(subDir).isDirectory()) {
+              const subIndex = fs
+                .readdirSync(subDir)
+                .find((entry) => /^index\.(tsx?|jsx?)$/i.test(entry));
+              if (subIndex) return path.join(subDir, subIndex);
+            }
+            const indexMatch = entries.find((entry) => /^index\.(tsx?|jsx?)$/i.test(entry));
+            if (indexMatch) return path.join(currentPath, indexMatch);
+          }
+          return null;
+        }
+
+        currentPath = path.join(currentPath, matched);
       }
 
-      currentPath = path.join(currentPath, matched);
-    }
+      if (fs.existsSync(currentPath) && fs.statSync(currentPath).isDirectory()) {
+        const idx = fs.readdirSync(currentPath).find((entry) => /^index\.(tsx?|jsx?)$/i.test(entry));
+        if (idx) currentPath = path.join(currentPath, idx);
+      }
 
-    if (fs.existsSync(currentPath) && fs.statSync(currentPath).isDirectory()) {
-      const idx = fs.readdirSync(currentPath).find((entry) => /^index\.(tsx?|jsx?)$/i.test(entry));
-      if (idx) currentPath = path.join(currentPath, idx);
+      return fs.existsSync(currentPath) ? currentPath : null;
+    } catch {
+      return null;
     }
-
-    return fs.existsSync(currentPath) ? currentPath : null;
-  } catch {
-    return null;
-  }
+  },
 },
-      }
+
+
     ],
     resolve: {
       alias: [
