@@ -114,6 +114,8 @@ export default defineConfig(async () => {
     ],
     resolve: {
       alias: [
+        { find: "html5-qrcode", replacement: path.resolve(rootDir, "node_modules/html5-qrcode/html5-qrcode.min.js") },
+
         { find: "@", replacement: path.resolve(rootDir, "./src") },
         // lucide 1.x dropped brand logos; src/lib/lucide-react.tsx restores them on top of the real package.
         { find: /^lucide-react$/, replacement: path.resolve(rootDir, "./src/lib/lucide-react.tsx") },
