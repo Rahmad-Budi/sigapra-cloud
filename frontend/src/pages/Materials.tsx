@@ -143,7 +143,6 @@ export default function Materials() {
   onConfirm={() => { if (targetDelete) del.mutate(targetDelete.id); }}
   description={<>Yakin ingin menghapus material <b>{targetDelete?.stockcode} - {targetDelete?.name}</b>?</>}
 />
-```[cite: 13]
       {editing && <MaterialForm initial={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
     </div>
