@@ -33,7 +33,6 @@ function loadHtml5QrcodeScript(): Promise<Html5QrcodeCtorType | undefined> {
     script.onload = () => resolve(w.Html5Qrcode);
     script.onerror = () => resolve(undefined);
     document.head.appendChild(script);
-    { find: /^html5-qrcode$/, replacement: path.resolve(rootDir, "./src/lib/html5-qrcode-stub.ts") },
   });
 }
 
