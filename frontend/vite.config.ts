@@ -46,26 +46,55 @@ export default defineConfig(async () => {
       // on the package's own `apply: "serve"`.
       ...(emergentOverlay ? [emergentOverlay] : []), {
   name: "case-insensitive-path-fallback",
-  resolveId(source, importer) {
-    if (!importer || source.startsWith("\0")) return null;
-    const baseDir = path.dirname(importer);
-    const candidates = [
-      path.resolve(baseDir, source),
-      path.resolve(__dirname, "src", source.replace(/^@\//, "")),
-    ];
-    for (const candidate of candidates) {
-      const parentDir = path.dirname(candidate);
-      const targetName = path.basename(candidate).toLowerCase();
-      if (!fs.existsSync(parentDir)) continue;
-      const match = fs
-        .readdirSync(parentDir)
-        .find((entry) => entry.replace(/\.(tsx?|jsx?)$/, "").toLowerCase() === targetName);
-      if (match) {
-        return path.resolve(parentDir, match);
+enforce: "pre",
+resolveId(source, importer) {
+  if (!importer || source.startsWith("\0")) return null;
+  const resolvedBase = source.startsWith("@/")
+    ? path.resolve(__dirname, "src", source.slice(2))
+    : source.startsWith(".")
+      ? path.resolve(path.dirname(importer), source)
+      : null;
+  if (!resolvedBase) return null;
+
+  const relFromRoot = path.relative(__dirname, resolvedBase);
+  const segments = relFromRoot.split(path.sep).filter(Boolean);
+  let currentPath = __dirname;
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const segLower = seg.toLowerCase();
+    if (!fs.existsSync(currentPath)) return null;
+    const entries = fs.readdirSync(currentPath);
+    const isLast = i === segments.length - 1;
+
+    const matched = entries.find((entry) => {
+      if (!isLast) return entry.toLowerCase() === segLower;
+      const cleanName = entry.replace(/\.(tsx?|jsx?|d\.ts)$/, "").toLowerCase();
+      return entry.toLowerCase() === segLower || cleanName === segLower;
+    });
+
+    if (!matched) {
+      if (isLast) {
+        const indexMatch = entries.find((entry) =>
+          /^index\.(tsx?|jsx?)$/i.test(entry)
+        );
+        const subDir = path.join(currentPath, seg);
+        if (fs.existsSync(subDir) && fs.statSync(subDir).isDirectory()) {
+          const subIndex = fs
+            .readdirSync(subDir)
+            .find((entry) => /^index\.(tsx?|jsx?)$/i.test(entry));
+          if (subIndex) return path.join(subDir, subIndex);
+        }
+        if (indexMatch) return path.join(currentPath, indexMatch);
       }
+      return null;
     }
-    return null;
-  },
+    currentPath = path.join(currentPath, matched);
+  }
+
+  return fs.existsSync(currentPath) ? currentPath : null;
+},
+
 }
 
     ],
