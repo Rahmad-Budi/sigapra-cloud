@@ -193,19 +193,25 @@ const bulkDelete = useMutation({
 )}
           <Table>
             <TableHeader>
-            <TableHead className="w-10">
-              <input
-              type="checkbox"
-              checked={allVisibleSelected}
-              onChange={toggleSelectAllVisible}
-              aria-label="Pilih semua material"
-              />
-              </TableHead>
-              <TableRow className="bg-muted/60">
-                <TableHead className="w-16">Foto</TableHead><TableHead>Stockcode</TableHead><TableHead>Material & Spesifikasi</TableHead>
-                <TableHead>Kategori</TableHead><TableHead>Lokasi</TableHead><TableHead className="text-right">Stok</TableHead><TableHead>Status</TableHead><TableHead>Aksi</TableHead>
-              </TableRow>
-            </TableHeader>
+  <TableRow>
+    <TableHead className="w-10">
+      <input
+        type="checkbox"
+        checked={allVisibleSelected}
+        onChange={toggleSelectAllVisible}
+        aria-label="Pilih semua material"
+      />
+    </TableHead>
+    <TableHead>Foto</TableHead>
+    <TableHead>Stockcode</TableHead>
+    <TableHead>Material &amp; Spesifikasi</TableHead>
+    <TableHead>Kategori</TableHead>
+    <TableHead>Lokasi</TableHead>
+    <TableHead className="text-right">Stok</TableHead>
+    <TableHead>Status</TableHead>
+    <TableHead>Aksi</TableHead>
+  </TableRow>
+</TableHeader>
             
                     <TableBody>
           {items.map((m) => (
