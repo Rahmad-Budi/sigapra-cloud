@@ -262,7 +262,7 @@ def _material_filter(mat_id: str) -> dict:
         filters.insert(0, {"_id": ObjectId(mat_id)})
     return {"$or": filters}
 
-@router.post("/bulk-delete")
+@router.post("/materials/bulk-delete")
 async def bulk_delete_materials(payload: BulkDeleteRequest, u: dict = ADMIN):
     deleted_ids: list[str] = []
     blocked_items: list[dict] = []
