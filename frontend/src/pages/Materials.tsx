@@ -68,16 +68,29 @@ const toggleSelectAllVisible = () => {
 
 const bulkDelete = useMutation({
   mutationFn: async (ids: string[]) => {
+    const chunkSize = 100;
     let deletedCount = 0;
     const failedItems: string[] = [];
 
-    for (const id of ids) {
+    for (let i = 0; i < ids.length; i += chunkSize) {
+      const chunk = ids.slice(i, i + chunkSize);
       try {
-        await apiDelete(`/materials/${id}`);
-        deletedCount += 1;
+        const res = await apiPost<{
+          deleted_count: number;
+          deleted_ids?: string[];
+          blocked_items?: { id: string; reason?: string }[];
+        }>("/materials/bulk-delete", { ids: chunk });
+
+        deletedCount += res.deleted_count ?? 0;
+        for (const b of res.blocked_items ?? []) {
+          const mat = items.find((m) => m.id === b.id);
+          failedItems.push(mat?.stockcode ?? b.id);
+        }
       } catch {
-        const mat = visibleMaterials.find((m) => m.id === id);
-        failedItems.push(mat?.stockcode ?? id);
+        for (const id of chunk) {
+          const mat = items.find((m) => m.id === id);
+          failedItems.push(mat?.stockcode ?? id);
+        }
       }
     }
 
@@ -90,10 +103,10 @@ const bulkDelete = useMutation({
     qc.invalidateQueries({ queryKey: ["dashboard"] });
 
     if (deletedCount > 0) {
-      toast.success(`${deletedCount} material berhasil dihapus`);
+      toast.success(`${deletedCount} material dipindahkan ke Recycle Bin`);
     }
     if (failedItems.length > 0) {
-      toast.error(`Gagal menghapus ${failedItems.length} item: ${failedItems.join(", ")}`);
+      toast.error(`Tertahan/gagal ${failedItems.length} item: ${failedItems.join(", ")}`);
     }
   },
   onError: (e) => toast.error(errMsg(e)),
