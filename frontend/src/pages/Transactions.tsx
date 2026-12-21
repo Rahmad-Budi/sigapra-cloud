@@ -60,6 +60,21 @@ const clearAllTx = useMutation({
           options={[{ value: "ALL", label: "Semua Jenis" }, { value: "IN", label: "Barang Masuk" }, { value: "OUT", label: "Barang Keluar" }, { value: "LOAN", label: "Peminjaman" }, { value: "LOAN_ACTIVE", label: "Pinjaman Aktif" }]} />
       </Card>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+  <p className="text-sm text-muted-foreground">{rows.length} transaksi</p>
+  <div className="flex flex-wrap items-center gap-2">
+    <ExportBar module="transactions" params={{ start, end, type: params.type }} />
+    <Button
+      type="button"
+      variant="destructive"
+      size="sm"
+      disabled={rows.length === 0 || clearAllTx.isPending}
+      onClick={() => setClearConfirmOpen(true)}
+    >
+      Clear Riwayat
+    </Button>
+  </div>
+</div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{rows.length} transaksi</p>
         <ExportBar module="transactions" params={{ start, end, type: params.type }} />
       </div>
@@ -96,6 +111,22 @@ const clearAllTx = useMutation({
           </TableBody>
         </Table>
       </Card>
+    <ConfirmDialog
+  open={clearConfirmOpen}
+  title="Hapus Semua Riwayat Transaksi?"
+  description={
+    <span>
+      Peringatan: Seluruh <strong>riwayat transaksi</strong> dan catatan kartu stok terkait akan dihapus permanen, serta stok material akan dikembalikan ke posisi sebelum transaksi. Lanjutkan?
+    </span>
+  }
+  confirmText="Ya, Hapus Semua"
+  cancelText="Batal"
+  loading={clearAllTx.isPending}
+  onConfirm={() => clearAllTx.mutate()}
+  onOpenChange={(next) => {
+    if (!clearAllTx.isPending) setClearConfirmOpen(next);
+  }}
+/>
     </div>
   );
 }
