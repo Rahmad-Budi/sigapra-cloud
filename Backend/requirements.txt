@@ -11,3 +11,4 @@ requests
 python-multipart
 python-docx
 reportlab
+boto3
