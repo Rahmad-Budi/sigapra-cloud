@@ -247,6 +247,21 @@ const bulkDelete = useMutation({
   onOpenChange={(open) => { if (!open && !del.isPending) setTargetDelete(null); }}
   onConfirm={() => { if (targetDelete) del.mutate(targetDelete.id); }}
   description={<>Yakin ingin menghapus material <b>{targetDelete?.stockcode} - {targetDelete?.name}</b>?</>}
+/><ConfirmDialog
+  open={bulkConfirmOpen}
+  loading={bulkDelete.isPending}
+  title={`Hapus ${selectedIds.length} Material Terpilih?`}
+  confirmText="Ya, Hapus Terpilih"
+  cancelText="Batal"
+  onOpenChange={(open) => {
+    if (!open && !bulkDelete.isPending) setBulkConfirmOpen(false);
+  }}
+  onConfirm={() => bulkDelete.mutate(selectedIds)}
+  description={
+    <>
+      Yakin ingin menghapus <b>{selectedIds.length}</b> material terpilih secara permanen?
+    </>
+  }
 />
       {editing && <MaterialForm initial={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
