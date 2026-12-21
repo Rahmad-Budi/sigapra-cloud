@@ -4,6 +4,7 @@ import re
 import uuid
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from openpyxl import Workbook, load_workbook
 
@@ -11,6 +12,7 @@ from lib.auth import ADMIN, ANY, audit, now_iso
 from lib.db import db
 from lib.storage import read_file, save_upload
 from models.schemas import BinCard, ImportCommit, ImportPreview, ImportResult, Material, MaterialIn, Message, StockMove
+from models.schemas import BulkDeleteRequest
 
 router = APIRouter()
 FIELDS = ["stockcode", "barcode", "name", "spec", "category", "warehouse", "rack", "bin", "location", "unit", "stock", "min_stock"]
@@ -210,6 +212,104 @@ async def update_material(id: str, body: MaterialIn, u: dict = ADMIN):
     await audit(u, "UPDATE_MATERIAL", "material", id, f"Ubah material {body.stockcode}", before, body.model_dump())
     return to_material(old | data)
 
+from datetime import datetime, timezone
+
+@router.post("/bulk-delete")
+async def bulk_delete_materials(payload: BulkDeleteRequest, u: dict = ADMIN): 
+    deleted_ids: list[str] = []
+    blocked_items: list[dict] = []
+    now = datetime.now(timezone.utc)
+
+    for mat_id in payload.ids:
+        has_tx = await db.transactions.count_documents({"material_id": mat_id})
+        if has_tx > 0:
+            blocked_items.append({"id": mat_id, "reason": "Masih memiliki riwayat transaksi"})
+            continue
+
+        res = await db.materials.update_one(
+            {"_id": mat_id, "is_deleted": {"$ne": True}},
+            {"$set": {
+                "is_deleted": True,
+                "deleted_at": now,
+                "deleted_by": u.get("username") or u.get("email") or u.get("full_name"),
+
+            }},
+        )
+        if res.modified_count > 0:
+            deleted_ids.append(mat_id)
+
+    await audit(
+    u,
+    "BULK_DELETE_MATERIALS",
+    "material",
+    ",".join(deleted_ids[:10]),
+    f"Bulk soft-delete {len(deleted_ids)} material, diblokir {len(blocked_items)}",
+    None,
+    {"deleted_count": len(deleted_ids), "blocked_count": len(blocked_items)},
+)
+
+    return {
+        "deleted_count": len(deleted_ids),
+        "deleted_ids": deleted_ids,
+        "blocked_items": blocked_items,
+    }
+
+from bson import ObjectId
+
+def _material_filter(mat_id: str) -> dict:
+    filters = [{"_id": mat_id}, {"id": mat_id}]
+    if ObjectId.is_valid(mat_id):
+        filters.insert(0, {"_id": ObjectId(mat_id)})
+    return {"$or": filters}
+
+@router.post("/bulk-delete")
+async def bulk_delete_materials(payload: BulkDeleteRequest, u: dict = ADMIN):
+    deleted_ids: list[str] = []
+    blocked_items: list[dict] = []
+    now = datetime.now(timezone.utc)
+    actor = u.get("username") or u.get("email") or u.get("full_name") or "admin"
+
+    for mat_id in payload.ids:
+        try:
+            has_tx = await db.transactions.count_documents(
+                {"$or": [{"material_id": mat_id}, {"items.material_id": mat_id}]}
+            )
+            if has_tx > 0:
+                blocked_items.append({"id": mat_id, "reason": "Masih memiliki riwayat transaksi"})
+                continue
+
+            res = await db.materials.update_one(
+                {**_material_filter(mat_id), "is_deleted": {"$ne": True}},
+                {
+                    "$set": {
+                        "is_deleted": True,
+                        "deleted_at": now,
+                        "deleted_by": actor,
+                    }
+                },
+            )
+            if res.modified_count > 0:
+                deleted_ids.append(mat_id)
+            else:
+                blocked_items.append({"id": mat_id, "reason": "Tidak ditemukan atau sudah terhapus"})
+        except Exception as exc:
+            blocked_items.append({"id": mat_id, "reason": str(exc)})
+
+    await audit(
+        u,
+        "BULK_DELETE_MATERIALS",
+        "material",
+        ",".join(deleted_ids[:10]),
+        f"Bulk soft-delete {len(deleted_ids)} material, diblokir {len(blocked_items)}",
+        None,
+        {"deleted_count": len(deleted_ids), "blocked_count": len(blocked_items)},
+    )
+
+    return {
+        "deleted_count": len(deleted_ids),
+        "deleted_ids": deleted_ids,
+        "blocked_items": blocked_items,
+    }
 
 @router.delete("/materials/{id}", response_model=Message)
 async def delete_material(id: str, u: dict = ADMIN):
