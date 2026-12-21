@@ -23,6 +23,10 @@ class LoginIn(BaseModel):
     password: str
     remember: bool = False
 
+from pydantic import BaseModel, Field
+
+class BulkDeleteRequest(BaseModel):
+    ids: list[str] = Field(..., min_length=1, max_length=200)
 
 class UserCreate(BaseModel):
     full_name: str = Field(min_length=1)
