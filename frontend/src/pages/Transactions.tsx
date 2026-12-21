@@ -74,10 +74,6 @@ const clearAllTx = useMutation({
     </Button>
   </div>
 </div>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">{rows.length} transaksi</p>
-        <ExportBar module="transactions" params={{ start, end, type: params.type }} />
-      </div>
       <Card className="p-0">
         <Table>
           <TableHeader>
