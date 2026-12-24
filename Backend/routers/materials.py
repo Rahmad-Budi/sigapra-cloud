@@ -237,7 +237,7 @@ async def bulk_delete_materials(payload: BulkDeleteRequest, u: dict = ADMIN):
     now = datetime.now(timezone.utc)
     actor = u.get("username") or u.get("email") or u.get("full_name") or "admin"
 
-    # 1 query untuk cek material mana saja yang masih punya riwayat transaksi
+    # 1. Cek material yang masih punya riwayat transaksi
     tx_cursor = db.transactions.find(
         {"$or": [{"material_id": {"$in": ids}}, {"items.material_id": {"$in": ids}}]},
         {"material_id": 1, "items.material_id": 1},
@@ -265,33 +265,30 @@ async def bulk_delete_materials(payload: BulkDeleteRequest, u: dict = ADMIN):
         query = {
             "$and": [
                 {"is_deleted": {"$ne": True}},
-                {"$or": [{"id": {"$in": candidate_ids}}, {"_id": {"$in": candidate_ids + oid_candidates}}]},
+                {"deleted": {"$ne": True}},
+                {
+                    "$or": [
+                        {"id": {"$in": candidate_ids}},
+                        {"_id": {"$in": candidate_ids + oid_candidates}},
+                    ]
+                },
             ]
         }
-        await db.materials.update_many(
+        res = await db.materials.update_many(
             query,
-            {"$set": {"is_deleted": True, "deleted_at": now, "deleted_by": actor}},
-        )
-
-        # Cek dokumen yang benar-benar ter-soft-delete untuk daftar deleted_ids
-        updated_cursor = db.materials.find(
             {
-                "is_deleted": True,
-                "deleted_at": now,
-                "$or": [{"id": {"$in": candidate_ids}}, {"_id": {"$in": candidate_ids + oid_candidates}}],
+                "$set": {
+                    "is_deleted": True,
+                    "deleted": True,
+                    "deleted_at": now,
+                    "deleted_by": actor,
+                }
             },
-            {"_id": 1, "id": 1},
         )
-        matched_keys: set[str] = set()
-        async for doc in updated_cursor:
-            if doc.get("id"):
-                matched_keys.add(str(doc["id"]))
-            matched_keys.add(str(doc["_id"]))
-
-        for mid in candidate_ids:
-            if mid in matched_keys:
-                deleted_ids.append(mid)
-            else:
+        if res.modified_count > 0:
+            deleted_ids = candidate_ids
+        else:
+            for mid in candidate_ids:
                 blocked_items.append({"id": mid, "reason": "Tidak ditemukan atau sudah terhapus"})
 
     await audit(
