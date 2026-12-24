@@ -214,91 +214,95 @@ async def update_material(id: str, body: MaterialIn, u: dict = ADMIN):
 
 from datetime import datetime, timezone
 
-from datetime import datetime, timezone
+@router.post("/materials/bulk-delete")
+async def bulk_delete_materials(payload: BulkDeleteRequest, u: dict = ADMIN):
+    deleted_ids: list[str] = []
+    blocked_items: list[dict] = []
+    now = datetime.now(timezone.utc).isoformat()
+    actor = u.get("username") or u.get("email") or u.get("full_name") or "admin"
+
+    for mat_id in payload.ids:
+        try:
+            has_tx = await db.transactions.count_documents(
+                {"$or": [{"material_id": mat_id}, {"items.material_id": mat_id}]}
+            )
+            if has_tx > 0:
+                blocked_items.append({"id": mat_id, "reason": "Masih memiliki riwayat transaksi"})
+                continue
+
+            res = await db.materials.update_one(
+                {**_material_filter(mat_id), "deleted": {"$ne": True}},
+                {
+                    "$set": {
+                        "deleted": True,
+                        "deleted_at": now,
+                        "deleted_by": actor,
+                    }
+                },
+            )
+            if res.modified_count > 0:
+                deleted_ids.append(mat_id)
+            else:
+                blocked_items.append({"id": mat_id, "reason": "Tidak ditemukan atau sudah terhapus"})
+        except Exception as exc:
+            blocked_items.append({"id": mat_id, "reason": str(exc)})
+
+    await audit(
+        u,
+        "BULK_DELETE_MATERIALS",
+        "material",
+        ",".join(deleted_ids[:10]),
+        f"Bulk soft-delete {len(deleted_ids)} material, diblokir {len(blocked_items)}",
+        None,
+        {"deleted_count": len(deleted_ids), "blocked_count": len(blocked_items)},
+    )
+
+    return {
+        "deleted_count": len(deleted_ids),
+        "deleted_ids": deleted_ids,
+        "blocked_items": blocked_items,
+    }
+
 from bson import ObjectId
 
-
-def _material_filters(ids: list[str]) -> list[dict]:
-    filters: list[dict] = []
-    for mat_id in ids:
-        or_clauses: list[dict] = [{"_id": mat_id}, {"id": mat_id}]
-        if ObjectId.is_valid(mat_id):
-            or_clauses.insert(0, {"_id": ObjectId(mat_id)})
-        filters.append({"$or": or_clauses})
-    return filters
+def _material_filter(mat_id: str) -> dict:
+    filters = [{"_id": mat_id}, {"id": mat_id}]
+    if ObjectId.is_valid(mat_id):
+        filters.insert(0, {"_id": ObjectId(mat_id)})
+    return {"$or": filters}
 
 @router.post("/materials/bulk-delete")
 async def bulk_delete_materials(payload: BulkDeleteRequest, u: dict = ADMIN):
-    ids = list(dict.fromkeys(payload.ids or []))
-    if not ids:
-        return {"deleted_count": 0, "deleted_ids": [], "blocked_items": []}
-
+    deleted_ids: list[str] = []
+    blocked_items: list[dict] = []
     now = datetime.now(timezone.utc)
     actor = u.get("username") or u.get("email") or u.get("full_name") or "admin"
 
-    # Cek transaksi yang memakai material_id ATAU stockcode (jika frontend mengirim stockcode)
-    tx_cursor = db.transactions.find(
-        {
-            "$or": [
-                {"material_id": {"$in": ids}},
-                {"items.material_id": {"$in": ids}},
-                {"stockcode": {"$in": ids}},
-                {"items.stockcode": {"$in": ids}},
-            ]
-        },
-        {"material_id": 1, "stockcode": 1, "items.material_id": 1, "items.stockcode": 1},
-    )
-    blocked_ids: set[str] = set()
-    async for tx in tx_cursor:
-        for key in ("material_id", "stockcode"):
-            val = tx.get(key)
-            if val in ids:
-                blocked_ids.add(val)
-        for item in tx.get("items") or []:
-            for key in ("material_id", "stockcode"):
-                val = item.get(key)
-                if val in ids:
-                    blocked_ids.add(val)
+    for mat_id in payload.ids:
+        try:
+            has_tx = await db.transactions.count_documents(
+                {"$or": [{"material_id": mat_id}, {"items.material_id": mat_id}]}
+            )
+            if has_tx > 0:
+                blocked_items.append({"id": mat_id, "reason": "Masih memiliki riwayat transaksi"})
+                continue
 
-    blocked_items = [
-        {"id": mid, "reason": "Masih memiliki riwayat transaksi"}
-        for mid in ids
-        if mid in blocked_ids
-    ]
-    candidate_ids = [mid for mid in ids if mid not in blocked_ids]
-
-    deleted_ids: list[str] = []
-    if candidate_ids:
-        oid_candidates = [ObjectId(x) for x in candidate_ids if ObjectId.is_valid(x)]
-        query = {
-            "$and": [
-                {"is_deleted": {"$ne": True}},
-                {"deleted": {"$ne": True}},
+            res = await db.materials.update_one(
+                {**_material_filter(mat_id), "is_deleted": {"$ne": True}},
                 {
-                    "$or": [
-                        {"id": {"$in": candidate_ids}},
-                        {"stockcode": {"$in": candidate_ids}},
-                        {"_id": {"$in": candidate_ids + oid_candidates}},
-                    ]
+                    "$set": {
+                        "is_deleted": True,
+                        "deleted_at": now,
+                        "deleted_by": actor,
+                    }
                 },
-            ]
-        }
-        res = await db.materials.update_many(
-            query,
-            {
-                "$set": {
-                    "is_deleted": True,
-                    "deleted": True,
-                    "deleted_at": now,
-                    "deleted_by": actor,
-                }
-            },
-        )
-        if res.modified_count > 0:
-            deleted_ids = candidate_ids
-        else:
-            for mid in candidate_ids:
-                blocked_items.append({"id": mid, "reason": "Tidak ditemukan atau sudah terhapus"})
+            )
+            if res.modified_count > 0:
+                deleted_ids.append(mat_id)
+            else:
+                blocked_items.append({"id": mat_id, "reason": "Tidak ditemukan atau sudah terhapus"})
+        except Exception as exc:
+            blocked_items.append({"id": mat_id, "reason": str(exc)})
 
     await audit(
         u,
