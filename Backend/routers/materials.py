@@ -227,7 +227,6 @@ def _material_filters(ids: list[str]) -> list[dict]:
         filters.append({"$or": or_clauses})
     return filters
 
-
 @router.post("/materials/bulk-delete")
 async def bulk_delete_materials(payload: BulkDeleteRequest, u: dict = ADMIN):
     ids = list(dict.fromkeys(payload.ids or []))
@@ -237,20 +236,29 @@ async def bulk_delete_materials(payload: BulkDeleteRequest, u: dict = ADMIN):
     now = datetime.now(timezone.utc)
     actor = u.get("username") or u.get("email") or u.get("full_name") or "admin"
 
-    # 1. Cek material yang masih punya riwayat transaksi
+    # Cek transaksi yang memakai material_id ATAU stockcode (jika frontend mengirim stockcode)
     tx_cursor = db.transactions.find(
-        {"$or": [{"material_id": {"$in": ids}}, {"items.material_id": {"$in": ids}}]},
-        {"material_id": 1, "items.material_id": 1},
+        {
+            "$or": [
+                {"material_id": {"$in": ids}},
+                {"items.material_id": {"$in": ids}},
+                {"stockcode": {"$in": ids}},
+                {"items.stockcode": {"$in": ids}},
+            ]
+        },
+        {"material_id": 1, "stockcode": 1, "items.material_id": 1, "items.stockcode": 1},
     )
     blocked_ids: set[str] = set()
     async for tx in tx_cursor:
-        mid = tx.get("material_id")
-        if mid in ids:
-            blocked_ids.add(mid)
+        for key in ("material_id", "stockcode"):
+            val = tx.get(key)
+            if val in ids:
+                blocked_ids.add(val)
         for item in tx.get("items") or []:
-            imid = item.get("material_id")
-            if imid in ids:
-                blocked_ids.add(imid)
+            for key in ("material_id", "stockcode"):
+                val = item.get(key)
+                if val in ids:
+                    blocked_ids.add(val)
 
     blocked_items = [
         {"id": mid, "reason": "Masih memiliki riwayat transaksi"}
@@ -269,6 +277,7 @@ async def bulk_delete_materials(payload: BulkDeleteRequest, u: dict = ADMIN):
                 {
                     "$or": [
                         {"id": {"$in": candidate_ids}},
+                        {"stockcode": {"$in": candidate_ids}},
                         {"_id": {"$in": candidate_ids + oid_candidates}},
                     ]
                 },
