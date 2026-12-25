@@ -13,6 +13,9 @@ from lib.db import db
 from lib.storage import read_file, save_upload
 from models.schemas import BinCard, ImportCommit, ImportPreview, ImportResult, Material, MaterialIn, Message, StockMove
 from models.schemas import BulkDeleteRequest
+from bson import ObjectId
+from pydantic import BaseModel
+from pymongo import UpdateOne
 
 router = APIRouter()
 FIELDS = ["stockcode", "barcode", "name", "spec", "category", "warehouse", "rack", "bin", "location", "unit", "stock", "min_stock"]
@@ -424,3 +427,38 @@ async def bin_card(id: str, _: dict = ANY):
         raise HTTPException(404, "Material tidak ditemukan")
     moves = await db.stock_moves.find({"material_id": id}, {"_id": 0}).sort("created_at", 1).to_list(5000)
     return BinCard(material=to_material(d), moves=[StockMove(**m) for m in moves])
+
+
+class RestoreRequest(BaseModel):
+    ids: list[str]
+
+
+@router.get("/materials/recycle-bin")
+async def list_recycle_bin(u: dict = ADMIN):
+    cursor = db.materials.find(
+        {"$or": [{"deleted": True}, {"is_deleted": True}]},
+        {"_id": 0},
+    )
+    items = [doc async for doc in cursor]
+    return {"items": items, "count": len(items)}
+
+@router.post("/materials/restore")
+async def restore_materials(payload: RestoreRequest, u: dict = ADMIN):
+    ids = list(dict.fromkeys(payload.ids or []))
+    if not ids:
+        return {"restored_count": 0, "restored_ids": []}
+
+    oid_candidates = [ObjectId(x) for x in ids if ObjectId.is_valid(x)]
+    res = await db.materials.update_many(
+        {
+            "$or": [
+                {"id": {"$in": ids}},
+                {"_id": {"$in": ids + oid_candidates}},
+            ]
+        },
+        {
+            "$set": {"deleted": False, "is_deleted": False, "restored_at": now_iso()},
+            "$unset": {"deleted_at": "", "deleted_by": ""},
+        },
+    )
+    return {"restored_count": res.modified_count, "restored_ids": ids}
