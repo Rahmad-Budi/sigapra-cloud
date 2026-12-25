@@ -139,43 +139,130 @@ def num(v: str) -> float:
 async def import_commit(body: ImportCommit, u: dict = ADMIN):
     rec, data = await read_file(body.file_id)
     rows = parse_rows(rec, data)
+    if not rows:
+        raise HTTPException(400, "File import kosong")
+
     headers = rows[0]
     idx = {f: headers.index(h) for f, h in body.mapping.items() if h in headers and f in FIELDS}
     if "stockcode" not in idx or "name" not in idx:
         raise HTTPException(400, "Kolom Stockcode dan Nama Material wajib dipetakan")
+
     res = ImportResult(created=0, updated=0, skipped=0, errors=[])
+    parsed_items: list[tuple[int, dict, bool, bool]] = []
+
     for n, r in enumerate(rows[1:], start=2):
         val = {f: (r[i] if i < len(r) else "") for f, i in idx.items()}
-        if not val.get("stockcode") or not val.get("name"):
+        stockcode = str(val.get("stockcode") or "").strip()
+        name = str(val.get("name") or "").strip()
+        if not stockcode or not name:
             res.skipped += 1
             res.errors.append(f"Baris {n}: stockcode/nama kosong")
             continue
-        if val.get("location") and not val.get("warehouse"):
-            parts = [p.strip() for p in re.split(r"\s*[-/|]\s*", val["location"]) if p.strip()]
-            val["warehouse"], val["rack"], val["bin"] = (parts + ["", "", ""])[:3]
-        doc = {k: val[k] for k in ["stockcode", "barcode", "name", "spec", "category", "warehouse", "rack", "bin", "unit"] if k in val}
-        doc["unit"] = (doc.get("unit") or "PCS").upper()
-        if "stock" in val:
-            doc["stock"] = num(val["stock"])
-        if "min_stock" in val:
-            doc["min_stock"] = num(val["min_stock"])
-        existing = await db.materials.find_one({"stockcode": doc["stockcode"], "deleted": {"$ne": True}}, {"_id": 0})
-        if existing:
-            await db.materials.update_one({"id": existing["id"]}, {"$set": doc | {"updated_at": now_iso()}})
-            if "stock" in doc and doc["stock"] != existing.get("stock", 0):
-                diff = doc["stock"] - existing.get("stock", 0)
-                await add_move(existing["id"], "IMPORT", "BULK IMPORT", max(diff, 0), max(-diff, 0), doc["stock"], u["full_name"], "Penyesuaian via import")
-            res.updated += 1
-        else:
-            m = MaterialIn(**{"category": "Mechanical"} | doc).model_dump()
-            new = m | {"id": str(uuid.uuid4()), "created_at": now_iso(), "updated_at": now_iso()}
-            await db.materials.insert_one(dict(new))
-            await add_move(new["id"], "OPENING", "BULK IMPORT", new["stock"], 0, new["stock"], u["full_name"], "Saldo awal (import)")
-            res.created += 1
-    await audit(u, "BULK_IMPORT", "material", body.file_id, f"Import {rec['filename']}: {res.created} baru, {res.updated} diperbarui, {res.skipped} dilewati",
-                None, {"mapping": body.mapping})
-    return res
 
+        if val.get("location") and not val.get("warehouse"):
+            parts = [p.strip() for p in re.split(r"\s*[-/|]\s*", str(val["location"])) if p.strip()]
+            val["warehouse"], val["rack"], val["bin"] = (parts + ["", "", ""])[:3]
+
+        doc = {
+            k: val[k]
+            for k in ["barcode", "name", "spec", "category", "warehouse", "rack", "bin", "unit"]
+            if k in val
+        }
+        doc["stockcode"] = stockcode
+        doc["unit"] = (str(doc.get("unit") or "PCS")).upper()
+
+        has_stock = "stock" in val and val["stock"] != ""
+        if has_stock:
+            doc["stock"] = num(val["stock"])
+        if "min_stock" in val and val["min_stock"] != "":
+            doc["min_stock"] = num(val["min_stock"])
+
+        parsed_items.append((n, doc, has_stock, "stock" in doc))
+
+    if not parsed_items:
+        return res
+
+    # 1 query untuk ambil semua material aktif berdasarkan stockcode
+    all_codes = list({doc["stockcode"] for _, doc, _, _ in parsed_items})
+    existing_map: dict[str, dict] = {}
+    cursor = db.materials.find(
+        {"stockcode": {"$in": all_codes}, "deleted": {"$ne": True}},
+        {"_id": 0, "id": 1, "stockcode": 1, "stock": 1},
+    )
+    async for ex in cursor:
+        existing_map[ex["stockcode"]] = ex
+
+    ts = now_iso()
+    actor_name = u.get("full_name") or u.get("username") or "admin"
+    new_docs: list[dict] = []
+    moves_to_insert: list[tuple] = []
+
+    CHUNK_SIZE = 100
+    for i in range(0, len(parsed_items), CHUNK_SIZE):
+        chunk = parsed_items[i : i + CHUNK_SIZE]
+        ops = []
+        new_docs.clear()
+        moves_to_insert.clear()
+
+        for _, doc, _, has_stock_val in chunk:
+            code = doc["stockcode"]
+            existing = existing_map.get(code)
+            if existing:
+                update_fields = doc | {"updated_at": ts}
+                ops.append(UpdateOne({"id": existing["id"]}, {"$set": update_fields}))
+                if has_stock_val and doc["stock"] != existing.get("stock", 0):
+                    diff = doc["stock"] - existing.get("stock", 0)
+                    moves_to_insert.append(
+                        (
+                            existing["id"],
+                            "IMPORT",
+                            "BULK IMPORT",
+                            max(diff, 0),
+                            max(-diff, 0),
+                            doc["stock"],
+                            actor_name,
+                            "Penyesuaian via import",
+                        )
+                    )
+                res.updated += 1
+            else:
+                m = MaterialIn(**({"category": "Mechanical"} | doc)).model_dump()
+                new_id = str(uuid.uuid4())
+                new_doc = m | {"id": new_id, "created_at": ts, "updated_at": ts}
+                new_docs.append(new_doc)
+                existing_map[code] = {"id": new_id, "stockcode": code, "stock": new_doc.get("stock", 0)}
+                opening_stock = new_doc.get("stock", 0)
+                moves_to_insert.append(
+                    (
+                        new_id,
+                        "OPENING",
+                        "BULK IMPORT",
+                        opening_stock,
+                        0,
+                        opening_stock,
+                        actor_name,
+                        "Saldo awal (import)",
+                    )
+                )
+                res.created += 1
+
+        if ops:
+            await db.materials.bulk_write(ops, ordered=False)
+        if new_docs:
+            await db.materials.insert_many(new_docs, ordered=False)
+        for mv in moves_to_insert:
+            await add_move(*mv)
+
+    await audit(
+        u,
+        "BULK_IMPORT",
+        "material",
+        body.file_id,
+        f"Import {rec['filename']}: {res.created} baru, {res.updated} diperbarui, {res.skipped} dilewati",
+        None,
+        {"mapping": body.mapping},
+    )
+    return res
 
 @router.get("/materials/{id}", response_model=Material)
 async def get_material(id: str, _: dict = ANY):
