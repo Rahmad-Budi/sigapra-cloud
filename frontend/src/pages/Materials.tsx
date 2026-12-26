@@ -159,7 +159,11 @@ const bulkDelete = useMutation({
 
 {activeTab === "master" ? (
   <>
-    {/* Pindahkan toolbar, tombol import/bulk delete, dialog, dan tabel lama ke sini */}
+    <PageHeader title={t("materials")} subtitle="Monitoring stok, lokasi penyimpanan & status reorder material gudang">
+      {admin && <Button variant="outline" data-testid="material-import-button" onClick={() => setImportOpen(true)}><Upload /> {t("import")}</Button>}
+      {admin && <Button data-testid="material-add-button" onClick={() => setEditing("new")} className="bg-brand text-white hover:bg-sky-700"><Plus /> {t("add_material")}</Button>}
+    </PageHeader>
+    {/* ...Card filter, ExportBar, card/table, dan penutup </Card> tabel aslinya... */}
   </>
 ) : (
   <RecycleBinTab
@@ -168,6 +172,18 @@ const bulkDelete = useMutation({
     }}
   />
 )}
+
+        {activeTab === "master" ? (
+  <>
+        {/* Pindahkan toolbar, tombol import/bulk delete, dialog, dan tabel lama ke sini */}
+  </>
+        ) : (
+         <RecycleBinTab
+    onRestored={() => {
+      qc.invalidateQueries({ queryKey: ["materials"] });
+    }}
+        />
+        )}
 
       <PageHeader title={t("materials")} subtitle="Monitoring stok, lokasi penyimpanan & status reorder material gudang">
         {admin && <Button variant="outline" data-testid="material-import-button" onClick={() => setImportOpen(true)}><Upload /> {t("import")}</Button>}
