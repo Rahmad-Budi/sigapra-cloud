@@ -18,12 +18,10 @@ import { useDebounced, useScan } from "@/lib/scan";
 import { cn } from "@/lib/utils";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import type { FileOut, ImportPreview, ImportResult, Material, MaterialIn } from "@/lib/types";
-import RecycleBinTab from "./RecycleBinTab"; // sesuaikan path jika dipindah ke components/
-// di dalam komponen Materials:
+import RecycleBinTab from "./RecycleBinTab";
 
 const EMPTY: MaterialIn = { stockcode: "", barcode: "", name: "", spec: "", category: "Mechanical", warehouse: "GUDANG A", rack: "", bin: "", unit: "PCS", stock: 0, min_stock: 0, photo_id: null };
 const STATUS_OPTS = [{ value: "ALL", label: "Semua Status" }, { value: "SAFE", label: "Aman" }, { value: "LOW", label: "Menipis" }, { value: "CRITICAL", label: "Kritis / Kosong" }];
-
 
 export default function Materials() {
   const [targetDelete, setTargetDelete] = useState<Material | null>(null);
@@ -38,85 +36,91 @@ export default function Materials() {
   const [view, setView] = useState<"card" | "table">(() => (localStorage.getItem("sigapra_view") as "card" | "table") ?? (window.innerWidth < 768 ? "card" : "table"));
   const [editing, setEditing] = useState<Material | "new" | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"master" | "recycle">("master");
+
   const dq = useDebounced(q, 250);
   const params = { q: dq, category: cat === "ALL" ? "" : cat, status: status === "ALL" ? "" : status };
   const list = useQuery({ queryKey: ["materials", params], queryFn: () => apiGet<Material[]>(`/materials?${new URLSearchParams(params)}`) });
-    const del = useMutation({
+
+  const del = useMutation({
     mutationFn: (id: string) => apiDelete(`/materials/${id}`),
-    onSuccess: () => { toast.success("Material dihapus"); setTargetDelete(null); qc.invalidateQueries({ queryKey: ["materials"] }); qc.invalidateQueries({ queryKey: ["dashboard"] }); },
+    onSuccess: () => {
+      toast.success("Material dihapus");
+      setTargetDelete(null);
+      qc.invalidateQueries({ queryKey: ["materials"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
     onError: (e) => toast.error(errMsg(e)),
   });
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
 
-const visibleMaterials = list.data ?? [];
+  const visibleMaterials = list.data ?? [];
+  const visibleIds = visibleMaterials.map((m) => m.id);
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
 
-const visibleIds = visibleMaterials.map((m) => m.id);
-const allVisibleSelected =
-  visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  };
 
-const toggleSelectOne = (id: string) => {
-  setSelectedIds((prev) =>
-    prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-  );
-};
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
 
-const toggleSelectAllVisible = () => {
-  if (allVisibleSelected) {
-    setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
-  } else {
-    setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
-  }
-};
+  const bulkDelete = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const chunkSize = 100;
+      let deletedCount = 0;
+      const failedItems: string[] = [];
 
-const [activeTab, setActiveTab] = useState<"master" | "recycle">("master");
+      for (let i = 0; i < ids.length; i += chunkSize) {
+        const chunk = ids.slice(i, i + chunkSize);
+        try {
+          const res = await apiPost<{
+            deleted_count: number;
+            deleted_ids?: string[];
+            blocked_items?: { id: string; reason?: string }[];
+          }>("/materials/bulk-delete", { ids: chunk });
 
-const bulkDelete = useMutation({
-  mutationFn: async (ids: string[]) => {
-    const chunkSize = 100;
-    let deletedCount = 0;
-    const failedItems: string[] = [];
-
-    for (let i = 0; i < ids.length; i += chunkSize) {
-      const chunk = ids.slice(i, i + chunkSize);
-      try {
-        const res = await apiPost<{
-          deleted_count: number;
-          deleted_ids?: string[];
-          blocked_items?: { id: string; reason?: string }[];
-        }>("/materials/bulk-delete", { ids: chunk });
-
-        deletedCount += res.deleted_count ?? 0;
-        for (const b of res.blocked_items ?? []) {
-          const mat = items.find((m) => m.id === b.id);
-          failedItems.push(mat?.stockcode ?? b.id);
-        }
-      } catch {
-        for (const id of chunk) {
-          const mat = items.find((m) => m.id === id);
-          failedItems.push(mat?.stockcode ?? id);
+          deletedCount += res.deleted_count ?? 0;
+          for (const b of res.blocked_items ?? []) {
+            const mat = items.find((m) => m.id === b.id);
+            failedItems.push(mat?.stockcode ?? b.id);
+          }
+        } catch {
+          for (const id of chunk) {
+            const mat = items.find((m) => m.id === id);
+            failedItems.push(mat?.stockcode ?? id);
+          }
         }
       }
-    }
 
-    return { deletedCount, failedItems };
-  },
-  onSuccess: ({ deletedCount, failedItems }) => {
-    setBulkConfirmOpen(false);
-    setSelectedIds((prev) => prev.filter((id) => failedItems.includes(id)));
-    qc.invalidateQueries({ queryKey: ["materials"] });
-    qc.invalidateQueries({ queryKey: ["dashboard"] });
+      return { deletedCount, failedItems };
+    },
+    onSuccess: ({ deletedCount, failedItems }) => {
+      setBulkConfirmOpen(false);
+      setSelectedIds((prev) => prev.filter((id) => failedItems.includes(id)));
+      qc.invalidateQueries({ queryKey: ["materials"] });
+      qc.invalidateQueries({ queryKey: ["dashboard"] });
 
-    if (deletedCount > 0) {
-      toast.success(`${deletedCount} material dipindahkan ke Recycle Bin`);
-    }
-    if (failedItems.length > 0) {
-      toast.error(`Tertahan/gagal ${failedItems.length} item: ${failedItems.join(", ")}`);
-    }
-  },
-  onError: (e) => toast.error(errMsg(e)),
-});
-  const setV = (v: "card" | "table") => { localStorage.setItem("sigapra_view", v); setView(v); };
+      if (deletedCount > 0) {
+        toast.success(`${deletedCount} material dipindahkan ke Recycle Bin`);
+      }
+      if (failedItems.length > 0) {
+        toast.error(`Tertahan/gagal ${failedItems.length} item: ${failedItems.join(", ")}`);
+      }
+    },
+    onError: (e) => toast.error(errMsg(e)),
+  });
+
+  const setV = (v: "card" | "table") => {
+    localStorage.setItem("sigapra_view", v);
+    setView(v);
+  };
   const admin = isAdmin(me?.role);
   const items = list.isError ? [] : list.data ?? [];
 
@@ -126,212 +130,157 @@ const bulkDelete = useMutation({
       <Link to={`/bincard/${m.id}`} title="Kartu Stok" data-testid={`material-bincard-${m.stockcode}`} className="inline-flex size-8 items-center justify-center rounded-md border hover:bg-muted"><BookOpen className="size-4" /></Link>
       {canWrite(me?.role) && <Link to={`/labels?ids=${m.id}`} title="Cetak Label" data-testid={`material-label-${m.stockcode}`} className="inline-flex size-8 items-center justify-center rounded-md border hover:bg-muted"><Printer className="size-4" /></Link>}
       {admin && <Button size="icon-sm" variant="outline" title="Ubah" data-testid={`material-edit-${m.stockcode}`} onClick={() => setEditing(m)}><Pencil /></Button>}
-      {admin && <Button size="icon-sm" variant="outline" title="Hapus" data-testid={`material-delete-${m.stockcode}`} className="text-red-600"
-  onClick={() => setTargetDelete(m)}><Trash2 /></Button>}
+      {admin && <Button size="icon-sm" variant="outline" title="Hapus" data-testid={`material-delete-${m.stockcode}`} className="text-red-600" onClick={() => setTargetDelete(m)}><Trash2 /></Button>}
     </div>
   );
 
   return (
     <div>
-
-      {isAdmin(me?.role) && (
-  <div className="mb-4 flex gap-2">
-    <button
-      type="button"
-      onClick={() => setActiveTab("master")}
-      className={`rounded px-3 py-1.5 text-sm ${
-        activeTab === "master" ? "bg-slate-900 text-white" : "border"
-      }`}
-    >
-      Master Material
-    </button>
-    <button
-      type="button"
-      onClick={() => setActiveTab("recycle")}
-      className={`rounded px-3 py-1.5 text-sm ${
-        activeTab === "recycle" ? "bg-slate-900 text-white" : "border"
-      }`}
-    >
-      Recycle Bin
-    </button>
-  </div>
-)}
-
-{activeTab === "master" ? (
-  <div className="space-y-4">
-    <PageHeader title={t("materials")} subtitle="Monitoring stok, lokasi penyimpanan & status reorder material gudang">
-      {/* tombol import & tambah material */}
-    </PageHeader>
-    {/* filter, ExportBar, card/table master saja */}
-  </div>
-) : (
-  <RecycleBinTab
-    onRestored={() => {
-      qc.invalidateQueries({ queryKey: ["materials"] });
-    }}
-  />
-)}
-
-        {activeTab === "master" ? (
-  <>
-        {/* Pindahkan toolbar, tombol import/bulk delete, dialog, dan tabel lama ke sini */}
-  </>
-        ) : (
-         <RecycleBinTab
-    onRestored={() => {
-      qc.invalidateQueries({ queryKey: ["materials"] });
-    }}
-        />
-        )}
-
-      <PageHeader title={t("materials")} subtitle="Monitoring stok, lokasi penyimpanan & status reorder material gudang">
-        {admin && <Button variant="outline" data-testid="material-import-button" onClick={() => setImportOpen(true)}><Upload /> {t("import")}</Button>}
-        {admin && <Button data-testid="material-add-button" onClick={() => setEditing("new")} className="bg-brand text-white hover:bg-sky-700"><Plus /> {t("add_material")}</Button>}
-      </PageHeader>
-
-      <Card className="mb-4 flex flex-col gap-3 p-3 lg:flex-row lg:items-center">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input data-testid="material-search-input" className="pl-9" placeholder={t("search_ph")} value={q} onChange={(e) => setQ(e.target.value)} />
+      {admin && (
+        <div className="mb-4 flex gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab("master")}
+            className={`rounded px-3 py-1.5 text-sm ${activeTab === "master" ? "bg-slate-900 text-white" : "border"}`}
+          >
+            Master Material
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("recycle")}
+            className={`rounded px-3 py-1.5 text-sm ${activeTab === "recycle" ? "bg-slate-900 text-white" : "border"}`}
+          >
+            Recycle Bin
+          </button>
         </div>
-        <SimpleSelect value={cat} onChange={setCat} testid="material-category-filter" className="lg:w-44" options={[{ value: "ALL", label: "Semua Kategori" }, ...CATEGORIES.map((c) => ({ value: c, label: c }))]} />
-        <SimpleSelect value={status} onChange={setStatus} testid="material-status-filter" className="lg:w-44" options={STATUS_OPTS} />
-        <div className="flex rounded-md border p-0.5" data-testid="view-switcher">
-          <button data-testid="view-card-button" onClick={() => setV("card")} className={cn("flex items-center gap-1 rounded px-3 py-1.5 text-sm transition-colors", view === "card" ? "bg-navy text-white dark:bg-brand" : "text-muted-foreground")}><LayoutGrid className="size-4" />{t("card_view")}</button>
-          <button data-testid="view-table-button" onClick={() => setV("table")} className={cn("flex items-center gap-1 rounded px-3 py-1.5 text-sm transition-colors", view === "table" ? "bg-navy text-white dark:bg-brand" : "text-muted-foreground")}><Rows3 className="size-4" />{t("table_view")}</button>
-        </div>
-      </Card>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground" data-testid="material-count">{items.length} material ditampilkan</p>
-        <ExportBar module="stock" params={{ status: params.status, category: params.category }} />
-      </div>
-
-      {list.isLoading && <p className="text-sm text-muted-foreground">Memuat material…</p>}
-      {!list.isLoading && items.length === 0 && <Card className="p-10 text-center text-muted-foreground">Tidak ada material.</Card>}
-      {view === "card" ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="material-card-grid">
-          {items.map((m) => (
-            <Card key={m.id} data-testid={`material-card-${m.stockcode}`} className="gap-3 p-4 transition-[box-shadow,border-color] duration-200 hover:border-sky-300 hover:shadow-md">
-              <div className="flex gap-3">
-                <Thumb m={m} />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-start justify-between gap-2"><CodeBadge code={m.stockcode} /><StatusBadge status={m.status} /></div>
-                  <p className="truncate font-semibold">{m.name}</p>
-                  <p className="truncate text-xs text-muted-foreground">{m.spec || "-"}</p>
-                </div>
-              </div>
-              <LocationTag loc={m.location} />
-              <div className="flex items-end justify-between border-t pt-3">
-                <div>
-                  <p className="font-heading text-2xl font-black">{fmtNum(m.stock)} <span className="text-sm font-medium text-muted-foreground">{m.unit}</span></p>
-                  <p className="text-[11px] text-muted-foreground">Min. {fmtNum(m.min_stock)} · {m.category}</p>
-                </div>
-                {actions(m)}
-              </div>
-            </Card>
-          ))}
-        </div>
-      ) : (
-        <Card className="p-0" data-testid="material-table">
-          {selectedIds.length > 0 && (
-  <div className="mb-3 flex items-center justify-between rounded-xl border border-red-200 bg-red-50/80 px-4 py-2.5 text-sm">
-    <span className="font-medium text-red-900">
-      {selectedIds.length} material dipilih
-    </span>
-    <div className="flex items-center gap-2">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={bulkDelete.isPending}
-        onClick={() => setSelectedIds([])}
-      >
-        Batal Pilih
-      </Button>
-      <Button
-        type="button"
-        variant="destructive"
-        size="sm"
-        disabled={bulkDelete.isPending}
-        onClick={() => setBulkConfirmOpen(true)}
-      >
-        Hapus Terpilih ({selectedIds.length})
-      </Button>
-    </div>
-  </div>
-)}
-          <Table>
-            <TableHeader>
-  <TableRow>
-    <TableHead className="w-10">
-      <input
-        type="checkbox"
-        checked={allVisibleSelected}
-        onChange={toggleSelectAllVisible}
-        aria-label="Pilih semua material"
-      />
-    </TableHead>
-    <TableHead>Foto</TableHead>
-    <TableHead>Stockcode</TableHead>
-    <TableHead>Material &amp; Spesifikasi</TableHead>
-    <TableHead>Kategori</TableHead>
-    <TableHead>Lokasi</TableHead>
-    <TableHead className="text-right">Stok</TableHead>
-    <TableHead>Status</TableHead>
-    <TableHead>Aksi</TableHead>
-  </TableRow>
-</TableHeader>
-            
-                    <TableBody>
-          {items.map((m) => (
-            <TableRow key={m.id} data-testid={`material-row-${m.stockcode}`}>
-              <TableCell className="w-10">
-                <input
-                  type="checkbox"
-                  checked={selectedIds.includes(m.id)}
-                  onChange={() => toggleSelectOne(m.id)}
-                  aria-label={`Pilih ${m.name}`}
-                />
-              </TableCell>
-              <TableCell><Thumb m={m} className="size-11" /></TableCell>
-              <TableCell><CodeBadge code={m.stockcode} />{m.barcode && <p className="mt-1 font-mono text-[10px] text-muted-foreground">{m.barcode}</p>}</TableCell>
-              <TableCell className="max-w-72"><p className="truncate font-semibold">{m.name}</p><p className="truncate text-xs text-muted-foreground">{m.spec}</p></TableCell>
-              <TableCell className="text-sm">{m.category}</TableCell>
-              <TableCell><LocationTag loc={m.location} /></TableCell>
-              <TableCell className="text-right font-mono font-bold">{fmtNum(m.stock)} <span className="text-xs font-normal text-muted-foreground">{m.unit}</span></TableCell>
-              <TableCell><StatusBadge status={m.status} /></TableCell>
-              <TableCell>{actions(m)}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-          </Table>
-        </Card>
       )}
-    <ConfirmDialog
-  open={!!targetDelete}
-  loading={del.isPending}
-  title="Hapus Material?"
-  confirmText="Ya, Hapus"
-  cancelText="Batal"
-  onOpenChange={(open) => { if (!open && !del.isPending) setTargetDelete(null); }}
-  onConfirm={() => { if (targetDelete) del.mutate(targetDelete.id); }}
-  description={<>Yakin ingin menghapus material <b>{targetDelete?.stockcode} - {targetDelete?.name}</b>?</>}
-/><ConfirmDialog
-  open={bulkConfirmOpen}
-  loading={bulkDelete.isPending}
-  title={`Hapus ${selectedIds.length} Material Terpilih?`}
-  confirmText="Ya, Hapus Terpilih"
-  cancelText="Batal"
-  onOpenChange={(open) => {
-    if (!open && !bulkDelete.isPending) setBulkConfirmOpen(false);
-  }}
-  onConfirm={() => bulkDelete.mutate(selectedIds)}
-  description={
-    <>
-      Yakin ingin menghapus <b>{selectedIds.length}</b> material terpilih secara permanen?
-    </>
-  }
-/>
+
+      {activeTab === "master" ? (
+        <>
+          <PageHeader title={t("materials")} subtitle="Monitoring stok, lokasi penyimpanan & status reorder material gudang">
+            {admin && <Button variant="outline" data-testid="material-import-button" onClick={() => setImportOpen(true)}><Upload /> {t("import")}</Button>}
+            {admin && <Button data-testid="material-add-button" onClick={() => setEditing("new")} className="bg-brand text-white hover:bg-sky-700"><Plus /> {t("add_material")}</Button>}
+          </PageHeader>
+
+          <Card className="mb-4 flex flex-col gap-3 p-3 lg:flex-row lg:items-center">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input data-testid="material-search-input" className="pl-9" placeholder={t("search_ph")} value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            <SimpleSelect value={cat} onChange={setCat} testid="material-category-filter" className="lg:w-44" options={[{ value: "ALL", label: "Semua Kategori" }, ...CATEGORIES.map((c) => ({ value: c, label: c }))]} />
+            <SimpleSelect value={status} onChange={setStatus} testid="material-status-filter" className="lg:w-44" options={STATUS_OPTS} />
+            <div className="flex rounded-md border p-0.5" data-testid="view-switcher">
+              <button data-testid="view-card-button" onClick={() => setV("card")} className={cn("flex items-center gap-1 rounded px-3 py-1.5 text-sm transition-colors", view === "card" ? "bg-navy text-white dark:bg-brand" : "text-muted-foreground")}><LayoutGrid className="size-4" />{t("card_view")}</button>
+              <button data-testid="view-table-button" onClick={() => setV("table")} className={cn("flex items-center gap-1 rounded px-3 py-1.5 text-sm transition-colors", view === "table" ? "bg-navy text-white dark:bg-brand" : "text-muted-foreground")}><Rows3 className="size-4" />{t("table_view")}</button>
+            </div>
+          </Card>
+
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted-foreground" data-testid="material-count">{items.length} material ditampilkan</p>
+            <ExportBar module="stock" params={{ status: params.status, category: params.category }} />
+          </div>
+
+          {list.isLoading && <p className="text-sm text-muted-foreground">Memuat material…</p>}
+          {!list.isLoading && items.length === 0 && <Card className="p-10 text-center text-muted-foreground">Tidak ada material.</Card>}
+          {view === "card" ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="material-card-grid">
+              {items.map((m) => (
+                <Card key={m.id} data-testid={`material-card-${m.stockcode}`} className="gap-3 p-4 transition-[box-shadow,border-color] duration-200 hover:border-sky-300 hover:shadow-md">
+                  <div className="flex gap-3">
+                    <Thumb m={m} />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-start justify-between gap-2"><CodeBadge code={m.stockcode} /><StatusBadge status={m.status} /></div>
+                      <p className="truncate font-semibold">{m.name}</p>
+                      <p className="truncate text-xs text-muted-foreground">{m.spec || "-"}</p>
+                    </div>
+                  </div>
+                  <LocationTag loc={m.location} />
+                  <div className="flex items-end justify-between border-t pt-3">
+                    <div>
+                      <p className="font-heading text-2xl font-black">{fmtNum(m.stock)} <span className="text-sm font-medium text-muted-foreground">{m.unit}</span></p>
+                      <p className="text-[11px] text-muted-foreground">Min. {fmtNum(m.min_stock)} · {m.category}</p>
+                    </div>
+                    {actions(m)}
+                  </div>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <Card className="p-0" data-testid="material-table">
+              {selectedIds.length > 0 && (
+                <div className="mb-3 flex items-center justify-between rounded-xl border border-red-200 bg-red-50/80 px-4 py-2.5 text-sm">
+                  <span className="font-medium text-red-900">{selectedIds.length} material dipilih</span>
+                  <div className="flex items-center gap-2">
+                    <Button type="button" variant="outline" size="sm" disabled={bulkDelete.isPending} onClick={() => setSelectedIds([])}>Batal Pilih</Button>
+                    <Button type="button" variant="destructive" size="sm" disabled={bulkDelete.isPending} onClick={() => setBulkConfirmOpen(true)}>Hapus Terpilih ({selectedIds.length})</Button>
+                  </div>
+                </div>
+              )}
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-10">
+                      <input type="checkbox" checked={allVisibleSelected} onChange={toggleSelectAllVisible} aria-label="Pilih semua material" />
+                    </TableHead>
+                    <TableHead>Foto</TableHead>
+                    <TableHead>Stockcode</TableHead>
+                    <TableHead>Material &amp; Spesifikasi</TableHead>
+                    <TableHead>Kategori</TableHead>
+                    <TableHead>Lokasi</TableHead>
+                    <TableHead className="text-right">Stok</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Aksi</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {items.map((m) => (
+                    <TableRow key={m.id} data-testid={`material-row-${m.stockcode}`}>
+                      <TableCell className="w-10">
+                        <input type="checkbox" checked={selectedIds.includes(m.id)} onChange={() => toggleSelectOne(m.id)} aria-label={`Pilih ${m.name}`} />
+                      </TableCell>
+                      <TableCell><Thumb m={m} className="size-11" /></TableCell>
+                      <TableCell><CodeBadge code={m.stockcode} />{m.barcode && <p className="mt-1 font-mono text-[10px] text-muted-foreground">{m.barcode}</p>}</TableCell>
+                      <TableCell className="max-w-72"><p className="truncate font-semibold">{m.name}</p><p className="truncate text-xs text-muted-foreground">{m.spec}</p></TableCell>
+                      <TableCell className="text-sm">{m.category}</TableCell>
+                      <TableCell><LocationTag loc={m.location} /></TableCell>
+                      <TableCell className="text-right font-mono font-bold">{fmtNum(m.stock)} <span className="text-xs font-normal text-muted-foreground">{m.unit}</span></TableCell>
+                      <TableCell><StatusBadge status={m.status} /></TableCell>
+                      <TableCell>{actions(m)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Card>
+          )}
+        </>
+      ) : (
+        <RecycleBinTab
+          onRestored={() => {
+            qc.invalidateQueries({ queryKey: ["materials"] });
+          }}
+        />
+      )}
+
+      <ConfirmDialog
+        open={!!targetDelete}
+        loading={del.isPending}
+        title="Hapus Material?"
+        confirmText="Ya, Hapus"
+        cancelText="Batal"
+        onOpenChange={(open) => { if (!open && !del.isPending) setTargetDelete(null); }}
+        onConfirm={() => { if (targetDelete) del.mutate(targetDelete.id); }}
+        description={<>Yakin ingin menghapus material <b>{targetDelete?.stockcode} - {targetDelete?.name}</b>?</>}
+      />
+      <ConfirmDialog
+        open={bulkConfirmOpen}
+        loading={bulkDelete.isPending}
+        title={`Hapus ${selectedIds.length} Material Terpilih?`}
+        confirmText="Ya, Hapus Terpilih"
+        cancelText="Batal"
+        onOpenChange={(open) => { if (!open && !bulkDelete.isPending) setBulkConfirmOpen(false); }}
+        onConfirm={() => bulkDelete.mutate(selectedIds)}
+        description={<>Yakin ingin menghapus <b>{selectedIds.length}</b> material terpilih?</>}
+      />
       {editing && <MaterialForm initial={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
     </div>
