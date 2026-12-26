@@ -18,9 +18,12 @@ import { useDebounced, useScan } from "@/lib/scan";
 import { cn } from "@/lib/utils";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import type { FileOut, ImportPreview, ImportResult, Material, MaterialIn } from "@/lib/types";
+import RecycleBinTab from "./RecycleBinTab"; // sesuaikan path jika dipindah ke components/
+// di dalam komponen Materials:
 
 const EMPTY: MaterialIn = { stockcode: "", barcode: "", name: "", spec: "", category: "Mechanical", warehouse: "GUDANG A", rack: "", bin: "", unit: "PCS", stock: 0, min_stock: 0, photo_id: null };
 const STATUS_OPTS = [{ value: "ALL", label: "Semua Status" }, { value: "SAFE", label: "Aman" }, { value: "LOW", label: "Menipis" }, { value: "CRITICAL", label: "Kritis / Kosong" }];
+
 
 export default function Materials() {
   const [targetDelete, setTargetDelete] = useState<Material | null>(null);
@@ -65,6 +68,8 @@ const toggleSelectAllVisible = () => {
     setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
   }
 };
+
+const [activeTab, setActiveTab] = useState<"master" | "recycle">("master");
 
 const bulkDelete = useMutation({
   mutationFn: async (ids: string[]) => {
@@ -128,6 +133,42 @@ const bulkDelete = useMutation({
 
   return (
     <div>
+
+      {isAdmin(me?.role) && (
+  <div className="mb-4 flex gap-2">
+    <button
+      type="button"
+      onClick={() => setActiveTab("master")}
+      className={`rounded px-3 py-1.5 text-sm ${
+        activeTab === "master" ? "bg-slate-900 text-white" : "border"
+      }`}
+    >
+      Master Material
+    </button>
+    <button
+      type="button"
+      onClick={() => setActiveTab("recycle")}
+      className={`rounded px-3 py-1.5 text-sm ${
+        activeTab === "recycle" ? "bg-slate-900 text-white" : "border"
+      }`}
+    >
+      Recycle Bin
+    </button>
+  </div>
+)}
+
+{activeTab === "master" ? (
+  <>
+    {/* Pindahkan toolbar, tombol import/bulk delete, dialog, dan tabel lama ke sini */}
+  </>
+) : (
+  <RecycleBinTab
+    onRestored={() => {
+      qc.invalidateQueries({ queryKey: ["materials"] });
+    }}
+  />
+)}
+
       <PageHeader title={t("materials")} subtitle="Monitoring stok, lokasi penyimpanan & status reorder material gudang">
         {admin && <Button variant="outline" data-testid="material-import-button" onClick={() => setImportOpen(true)}><Upload /> {t("import")}</Button>}
         {admin && <Button data-testid="material-add-button" onClick={() => setEditing("new")} className="bg-brand text-white hover:bg-sky-700"><Plus /> {t("add_material")}</Button>}
