@@ -466,7 +466,8 @@ async def bin_card(id: str, _: dict = ANY):
     moves = await db.stock_moves.find({"material_id": id}, {"_id": 0}).sort("created_at", 1).to_list(5000)
     return BinCard(material=to_material(d), moves=[StockMove(**m) for m in moves])
 
-@router.post("/api/materials/recycle-bin/purge")
+@router.post("/materials/recycle-bin/purge")
+
 async def purge_recycle_bin_materials(
     payload: PurgeMaterialsRequest,
     user=ADMIN,
