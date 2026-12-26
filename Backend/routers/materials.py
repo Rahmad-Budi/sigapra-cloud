@@ -16,6 +16,8 @@ from models.schemas import BulkDeleteRequest
 from bson import ObjectId
 from pydantic import BaseModel
 from pymongo import UpdateOne
+from typing import List
+from pydantic import BaseModel
 
 router = APIRouter()
 FIELDS = ["stockcode", "barcode", "name", "spec", "category", "warehouse", "rack", "bin", "location", "unit", "stock", "min_stock"]
@@ -270,6 +272,8 @@ async def import_commit(body: ImportCommit, u: dict = ADMIN):
 class RestoreRequest(BaseModel):
     ids: list[str]
 
+class PurgeMaterialsRequest(BaseModel):
+    ids: List[str]
 
 @router.get("/materials/recycle-bin")
 async def list_recycle_bin(u: dict = ADMIN):
@@ -461,3 +465,33 @@ async def bin_card(id: str, _: dict = ANY):
         raise HTTPException(404, "Material tidak ditemukan")
     moves = await db.stock_moves.find({"material_id": id}, {"_id": 0}).sort("created_at", 1).to_list(5000)
     return BinCard(material=to_material(d), moves=[StockMove(**m) for m in moves])
+
+@router.post("/api/materials/recycle-bin/purge")
+async def purge_recycle_bin_materials(
+    payload: PurgeMaterialsRequest,
+    current_user=Depends(get_current_user),
+):
+    if current_user.get("role") not in ("admin", "superadmin"):
+        raise HTTPException(status_code=403, detail="Akses ditolak")
+
+    if not payload.ids:
+        return {"purged_count": 0, "skipped_ids": []}
+
+    # Filter WAJIB: hanya hapus dokumen yang sudah ada di Recycle Bin
+    soft_delete_filter = {
+        "$or": [{"deleted": True}, {"is_deleted": True}],
+        "$or_ids_placeholder": True,
+    }
+    query = {
+        "$and": [
+            {"$or": [{"deleted": True}, {"is_deleted": True}]},
+            {"$or": [{"id": {"$in": payload.ids}}, {"_id": {"$in": payload.ids}}]},
+        ]
+    }
+
+    result = await db.materials.delete_many(query)
+    # Opsional: tulis audit log (user, jumlah, timestamp)
+    return {
+        "purged_count": result.deleted_count,
+        "requested_count": len(payload.ids),
+    }
