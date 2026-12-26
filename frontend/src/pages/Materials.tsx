@@ -158,13 +158,12 @@ const bulkDelete = useMutation({
 )}
 
 {activeTab === "master" ? (
-  <>
+  <div className="space-y-4">
     <PageHeader title={t("materials")} subtitle="Monitoring stok, lokasi penyimpanan & status reorder material gudang">
-      {admin && <Button variant="outline" data-testid="material-import-button" onClick={() => setImportOpen(true)}><Upload /> {t("import")}</Button>}
-      {admin && <Button data-testid="material-add-button" onClick={() => setEditing("new")} className="bg-brand text-white hover:bg-sky-700"><Plus /> {t("add_material")}</Button>}
+      {/* tombol import & tambah material */}
     </PageHeader>
-    {/* ...Card filter, ExportBar, card/table, dan penutup </Card> tabel aslinya... */}
-  </>
+    {/* filter, ExportBar, card/table master saja */}
+  </div>
 ) : (
   <RecycleBinTab
     onRestored={() => {
