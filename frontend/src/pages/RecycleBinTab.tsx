@@ -22,8 +22,12 @@ export default function RecycleBinTab({ onRestored }: Props) {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState("");
+  const [purging, setPurging] = useState(false);
+  const [purgeOpen, setPurgeOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
 
-  const getId = (item: RecycleItem) => item.id || item._id || "";  
+  const getId = (item: RecycleItem) => item.id || item._id || "";
+
   const loadRecycleBin = async () => {
     setLoading(true);
     try {
@@ -69,76 +73,37 @@ export default function RecycleBinTab({ onRestored }: Props) {
     );
   };
 
-const [purging, setPurging] = useState(false);
-const [purgeOpen, setPurgeOpen] = useState(false);
-const [confirmText, setConfirmText] = useState("");
+  const handlePurgeSelected = async () => {
+    if (selectedIds.length === 0 || confirmText !== "HAPUS") return;
+    setPurging(true);
+    const chunkSize = 50;
+    let purgedTotal = 0;
 
-const handlePurgeSelected = async () => {
-  if (selectedIds.length === 0 || confirmText !== "HAPUS") return;
-  setPurging(true);
-  const chunkSize = 50;
-  let purgedTotal = 0;
+    try {
+      for (let i = 0; i < selectedIds.length; i += chunkSize) {
+        const chunk = selectedIds.slice(i, i + chunkSize);
+        setProgress(
+          `Menghapus permanen ${Math.min(i + chunk.length, selectedIds.length)} / ${selectedIds.length}...`
+        );
+        const res = await apiPost<{ purged_count: number }>(
+          "/materials/recycle-bin/purge",
+          { ids: chunk }
+        );
+        purgedTotal += res.purged_count ?? 0;
+      }
 
-  try {
-    for (let i = 0; i < selectedIds.length; i += chunkSize) {
-      const chunk = selectedIds.slice(i, i + chunkSize);
-      const res = await apiPost<{ purged_count: number }>(
-        "/materials/recycle-bin/purge",
-        { ids: chunk }
-      );
-      purgedTotal += res.purged_count ?? 0;
+      toast.success(`${purgedTotal} material dihapus permanen dari Recycle Bin`);
+      setSelectedIds([]);
+      setConfirmText("");
+      setPurgeOpen(false);
+      setProgress("Selesai dihapus permanen.");
+      await loadRecycleBin();
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setPurging(false);
     }
-
-    toast.success(`${purgedTotal} material dihapus permanen dari Recycle Bin`);
-    setSelectedIds([]);
-    setConfirmText("");
-    setPurgeOpen(false);
-    await loadRecycleBin(); // ganti dengan nama fungsi refresh list di RecycleBinTab.tsx
-  } catch (e) {
-    toast.error(errMsg(e));
-  } finally {
-    setPurging(false);
-  }
-};
-    
-{purgeOpen && (
-  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-    <div className="w-full max-w-md rounded-lg bg-white p-5 shadow-lg space-y-3">
-      <h3 className="text-base font-semibold text-red-700">
-        Hapus Permanen {selectedIds.length} Material?
-      </h3>
-      <p className="text-sm text-slate-600">
-        Data akan dihapus total dari database dan <b>tidak bisa di-restore lagi</b>.
-        Ketik <b>HAPUS</b> untuk melanjutkan:
-      </p>
-      <input
-        type="text"
-        value={confirmText}
-        onChange={(e) => setConfirmText(e.target.value)}
-        placeholder="Ketik HAPUS"
-        className="w-full rounded border px-3 py-2 text-sm"
-      />
-      <div className="flex justify-end gap-2 pt-2">
-        <button
-          type="button"
-          disabled={purging}
-          onClick={() => setPurgeOpen(false)}
-          className="rounded border px-3 py-1.5 text-sm"
-        >
-          Batal
-        </button>
-        <button
-          type="button"
-          disabled={purging || confirmText !== "HAPUS"}
-          onClick={handlePurgeSelected}
-          className="rounded bg-red-600 px-3 py-1.5 text-sm text-white disabled:opacity-50"
-        >
-          {purging ? "Menghapus..." : "Ya, Hapus Permanen"}
-        </button>
-      </div>
-    </div>
-  </div>
-)}
+  };
 
   const restoreSelected = async () => {
     if (!selectedIds.length) return;
@@ -165,7 +130,6 @@ const handlePurgeSelected = async () => {
     }
   };
 
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -178,18 +142,31 @@ const handlePurgeSelected = async () => {
         />
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={loadRecycleBin}
-            disabled={loading}
+            disabled={loading || purging}
             className="rounded border px-3 py-2 text-sm"
           >
             Refresh
           </button>
           <button
+            type="button"
             onClick={restoreSelected}
-            disabled={loading || selectedIds.length === 0}
+            disabled={loading || purging || selectedIds.length === 0}
             className="rounded bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50"
           >
             Restore Terpilih ({selectedIds.length})
+          </button>
+          <button
+            type="button"
+            disabled={loading || purging || selectedIds.length === 0}
+            onClick={() => {
+              setConfirmText("");
+              setPurgeOpen(true);
+            }}
+            className="rounded bg-red-600 px-3 py-2 text-sm text-white disabled:opacity-50"
+          >
+            Hapus Permanen ({selectedIds.length})
           </button>
         </div>
       </div>
@@ -244,6 +221,45 @@ const handlePurgeSelected = async () => {
           </tbody>
         </table>
       </div>
+
+      {purgeOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md space-y-3 rounded-lg bg-white p-5 shadow-lg">
+            <h3 className="text-base font-semibold text-red-700">
+              Hapus Permanen {selectedIds.length} Material?
+            </h3>
+            <p className="text-sm text-slate-600">
+              Data akan dihapus total dari database dan <b>tidak bisa di-restore lagi</b>.
+              Ketik <b>HAPUS</b> untuk melanjutkan:
+            </p>
+            <input
+              type="text"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              placeholder="Ketik HAPUS"
+              className="w-full rounded border px-3 py-2 text-sm"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={purging}
+                onClick={() => setPurgeOpen(false)}
+                className="rounded border px-3 py-1.5 text-sm"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={purging || confirmText !== "HAPUS"}
+                onClick={handlePurgeSelected}
+                className="rounded bg-red-600 px-3 py-1.5 text-sm text-white disabled:opacity-50"
+              >
+                {purging ? "Menghapus..." : "Ya, Hapus Permanen"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
