@@ -34,6 +34,7 @@ export default function OpnameDetail() {
   const [target, setTarget] = useState<OpnameItem | null>(null);
   const [qty, setQty] = useState("");
   const [note, setNote] = useState("");
+  const [submitOpen, setSubmitOpen] = useState(false);
   const [decide, setDecideMode] = useState<"approve" | "reject">("approve");
   const [decOpen, setDecOpen] = useState(false);
   const setDecide = (m: "approve" | "reject" | null) => { if (m) setDecideMode(m); setDecOpen(!!m); };
@@ -50,6 +51,7 @@ export default function OpnameDetail() {
     mutationFn: (a: "submit" | "approve" | "reject") => apiPost<Opname>(`/opnames/${id}/${a}`, a === "submit" ? undefined : { note: decisionNote }),
     onSuccess: (d, a) => {
       refresh(d);
+      setSubmitOpen(false);
       setDecide(null);
       if (a === "approve") ["materials", "dashboard", "bincard"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       toast.success(a === "submit" ? "Diajukan untuk persetujuan Admin" : a === "approve" ? "Disetujui — stok sistem telah disesuaikan" : "Dikembalikan untuk hitung ulang");
@@ -112,7 +114,11 @@ export default function OpnameDetail() {
           <label className="flex items-center gap-1.5 text-xs"><Checkbox checked={onlyDiff} onCheckedChange={(c) => setOnlyDiff(Boolean(c))} data-testid="opname-only-diff" /> Hanya selisih</label>
           <Button variant="outline" size="sm" data-testid="opname-export-xlsx" onClick={() => exp("xlsx")}><FileSpreadsheet className="text-green-600" /> Excel</Button>
           <Button variant="outline" size="sm" data-testid="opname-export-pdf" onClick={() => exp("pdf")}><FileText className="text-red-600" /> PDF</Button>
-          {draft && writer && <Button size="sm" data-testid="opname-submit-button" disabled={!counted.length || action.isPending} onClick={() => window.confirm("Ajukan hasil hitung untuk persetujuan Admin? Penghitungan akan dikunci.") && action.mutate("submit")}><Send /> Ajukan Persetujuan</Button>}
+          {draft && writer && (
+            <Button size="sm" data-testid="opname-submit-button" disabled={!counted.length || action.isPending} onClick={() => setSubmitOpen(true)}>
+              <Send /> Ajukan Persetujuan
+            </Button>
+          )}
           {o.status === "SUBMITTED" && isAdmin(me?.role) && (
             <>
               <Button size="sm" variant="outline" data-testid="opname-reject-button" onClick={() => { setDecisionNote(""); setDecide("reject"); }}><RotateCcw /> Hitung Ulang</Button>
@@ -174,6 +180,19 @@ export default function OpnameDetail() {
               </DialogFooter>
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={submitOpen} onOpenChange={(v) => !v && setSubmitOpen(false)}>
+        <DialogContent className="sm:max-w-md" data-testid="opname-submit-dialog">
+          <DialogHeader>
+            <DialogTitle>Ajukan Persetujuan Stock Opname</DialogTitle>
+            <DialogDescription>Ajukan hasil hitung untuk persetujuan Admin? Penghitungan akan dikunci.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSubmitOpen(false)}>Batal</Button>
+            <Button data-testid="opname-submit-confirm" disabled={action.isPending} onClick={() => action.mutate("submit")}>Ya, Ajukan</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
