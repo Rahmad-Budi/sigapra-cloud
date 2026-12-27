@@ -16,8 +16,6 @@ export class ApiError extends Error {
   }
 }
 
-
-
 type JsonBody = unknown;
 
 async function request<T>(method: string, path: string, body?: JsonBody): Promise<T> {

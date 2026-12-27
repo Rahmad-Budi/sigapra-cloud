@@ -24,17 +24,27 @@ export default function UsersPage() {
   const { t } = useT();
   const b = useBranding();
   const qc = useQueryClient();
-  const list = useQuery({ queryKey: ["users"], queryFn: () => apiGet<UserOut[]>("/users") });
+
+  const [includeInactive, setIncludeInactive] = useState(false);
+  const [forceDelete, setForceDelete] = useState(false);
+
+  const list = useQuery({
+    queryKey: ["users", includeInactive],
+    queryFn: () => apiGet<UserOut[]>(`/users${includeInactive ? "?include_inactive=true" : ""}`),
+  });
 
   const me = useMe();
   const isAdminUser = me.data?.role === "admin";
   const [deleteTarget, setDeleteTarget] = useState<UserOut | null>(null);
+
   const deleteMut = useMutation({
-    mutationFn: (id: string) => apiDelete<{ message?: string }>(`/users/${id}`),
+    mutationFn: ({ id, force }: { id: string; force: boolean }) =>
+      apiDelete<{ message?: string }>(`/users/${id}${force ? "?force=true" : ""}`),
     onSuccess: (res) => {
       toast.success(res?.message || "Akun berhasil diproses");
       qc.invalidateQueries({ queryKey: ["users"] });
       setDeleteTarget(null);
+      setForceDelete(false);
     },
     onError: (err) => toast.error(errMsg(err)),
   });
@@ -56,11 +66,27 @@ export default function UsersPage() {
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
   const users = list.isError ? [] : list.data ?? [];
 
+  const closeDeleteModal = () => {
+    setDeleteTarget(null);
+    setForceDelete(false);
+  };
+
   return (
     <div>
       <PageHeader title={t("users")} subtitle="Akses terkontrol — tidak ada registrasi publik">
         <Button data-testid="user-add-button" onClick={() => open("new")} className="bg-brand text-white hover:bg-sky-700"><UserPlus /> Tambah Akun</Button>
       </PageHeader>
+
+      <div className="mb-3 flex items-center justify-end">
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox
+            checked={includeInactive}
+            onCheckedChange={(c) => setIncludeInactive(Boolean(c))}
+          />
+          Tampilkan akun nonaktif/arsip
+        </label>
+      </div>
+
       <Card className="p-0">
         <Table>
           <TableHeader>
@@ -94,7 +120,10 @@ export default function UsersPage() {
                         variant="ghost"
                         size="icon"
                         className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                        onClick={() => setDeleteTarget(u)}
+                        onClick={() => {
+                          setForceDelete(false);
+                          setDeleteTarget(u);
+                        }}
                         title="Hapus / Arsipkan akun"
                       >
                         <Trash2 className="size-4" />
@@ -156,7 +185,7 @@ export default function UsersPage() {
       <Dialog
         open={!!deleteTarget}
         onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
+          if (!open) closeDeleteModal();
         }}
       >
         <DialogContent>
@@ -166,15 +195,24 @@ export default function UsersPage() {
               Akun <strong>{deleteTarget?.username}</strong> ({deleteTarget?.role}) akan diproses. Jika punya riwayat transaksi, sistem otomatis mengarsipkan & menonaktifkannya.
             </DialogDescription>
           </DialogHeader>
+
+          <label className="flex items-center gap-2 text-xs text-red-700">
+            <Checkbox
+              checked={forceDelete}
+              onCheckedChange={(c) => setForceDelete(Boolean(c))}
+            />
+            Paksa hapus permanen dari database (meski punya riwayat transaksi)
+          </label>
+
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)}>
+            <Button type="button" variant="outline" onClick={closeDeleteModal}>
               Batal
             </Button>
             <Button
               type="button"
               variant="destructive"
               disabled={deleteMut.isPending || !deleteTarget}
-              onClick={() => deleteTarget && deleteMut.mutate(deleteTarget.id)}
+              onClick={() => deleteTarget && deleteMut.mutate({ id: deleteTarget.id, force: forceDelete })}
             >
               {deleteMut.isPending ? "Memproses..." : "Ya, Hapus / Arsipkan"}
             </Button>
