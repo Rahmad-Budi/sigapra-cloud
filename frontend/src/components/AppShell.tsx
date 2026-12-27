@@ -323,6 +323,12 @@ export default function AppShell() {
 
         <ScannerModal open={scanOpen} onOpenChange={setScanOpen} onDetected={onDetected} />
         <QuickActionCard m={quick} onClose={() => setQuick(null)} />
+        <IdleWarningModal
+          open={idle.showWarning}
+          secondsLeft={idle.secondsLeft}
+          onLogout={idle.logoutNow}
+          onStay={idle.stayLoggedIn}
+        />
       </div>
     </ScanContext.Provider>
   );
