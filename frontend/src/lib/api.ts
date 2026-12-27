@@ -30,6 +30,13 @@ async function request<T>(method: string, path: string, body?: JsonBody): Promis
   if (!res.ok) {
     const errBody = await res.json().catch(() => null);
     throw new ApiError(res.status, errBody);
+  
+  if (res.status === 401) {
+  handleUnauthorized(path, "Sesi tidak valid atau sudah kedaluwarsa.");
+  throw new Error("Sesi berakhir");
+  }
+
+  
   }
 
   if (res.status === 204) return undefined as T;
@@ -82,3 +89,47 @@ export function errMsg(e: unknown): string {
   }
   return "Tidak dapat terhubung ke server";
 }
+
+const AUTH_CHANNEL = "sigapra_auth_channel";
+const LOGOUT_KEY = "sigapra_force_logout";
+const REASON_KEY = "sigapra_logout_reason";
+
+let handling401 = false;
+
+export function broadcastLogout(reason = "Sesi berakhir, silakan login ulang.") {
+  const stamp = String(Date.now());
+  try {
+    sessionStorage.setItem(REASON_KEY, reason);
+    localStorage.setItem(LOGOUT_KEY, stamp);
+  } catch {}
+
+  try {
+    const bc = new BroadcastChannel(AUTH_CHANNEL);
+    bc.postMessage({ type: "FORCE_LOGOUT", stamp, reason });
+    bc.close();
+  } catch {}
+}
+
+export function consumeLogoutReason(): string | null {
+  try {
+    const reason = sessionStorage.getItem(REASON_KEY);
+    if (reason) sessionStorage.removeItem(REASON_KEY);
+    return reason;
+  } catch {
+    return null;
+  }
+}
+
+export function handleUnauthorized(path: string, reason = "Sesi berakhir, silakan login ulang.") {
+  if (path.includes("/auth/login") || handling401) return;
+  handling401 = true;
+  broadcastLogout(reason);
+
+  if (window.location.pathname !== "/login") {
+    window.location.replace("/login");
+  }
+  window.setTimeout(() => {
+    handling401 = false;
+  }, 1500);
+}
+

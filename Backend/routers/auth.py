@@ -5,6 +5,8 @@ from fastapi import APIRouter, HTTPException, Response
 from lib.auth import ADMIN, ANY, COOKIE, audit, hash_pw, make_token, now_iso, verify_pw
 from lib.db import db
 from models.schemas import LoginIn, Message, PasswordChange, ProfileUpdate, UserCreate, UserOut, UserUpdate
+from lib.auth import COOKIE, SESSION_HOURS, audit, make_token, now_iso, verify_pw
+from lib.db import db
 
 router = APIRouter()
 
@@ -18,12 +20,26 @@ async def login(body: LoginIn, response: Response):
     u = await db.users.find_one({"username": body.username.strip().lower()}, {"_id": 0})
     if not u or not u.get("active", True) or not verify_pw(body.password, u["password_hash"]):
         raise HTTPException(401, "Username atau password salah")
-    days = 30 if body.remember else 1
-    response.set_cookie(COOKIE, make_token(u["id"], days), httponly=True, samesite="lax", path="/",
-                        max_age=days * 86400 if body.remember else None)
-    await audit(u, "LOGIN", "auth", u["id"], f"Login {u['username']}" + (" (ingat saya)" if body.remember else ""))
+    hours = SESSION_HOURS if body.remember else max(1, SESSION_HOURS // 2)
+    await db.users.update_one({"id": u["id"]}, {"$set": {"last_seen_at": now_iso()}})
+    token = make_token(u["id"], hours=hours)
+    response.set_cookie(
+        key=COOKIE,
+        value=token,
+        httponly=True,
+        secure=True,
+        samesite="none",
+        path="/",
+        max_age=hours * 3600,
+    )
+    await audit(
+        u,
+        "LOGIN",
+        "auth",
+        u["id"],
+        f"Login {u['username']}" + (" (ingat saya)" if body.remember else ""),
+    )
     return out(u)
-
 
 @router.post("/auth/logout", response_model=Message)
 async def logout(response: Response):

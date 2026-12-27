@@ -1,0 +1,24 @@
+[35mBackend/lib/storage.py[m[36m:[m[32m163[m[36m:[m            logger.warning("R2 [1;31mrestore[m failed for %s: %s", fid, exc)
+[35mBackend/routers/auth.py[m[36m:[m[32m3[m[36m:[mfrom fastapi import [1;31mAPIRouter[m, HTTPException, Response
+[35mBackend/routers/auth.py[m[36m:[m[32m9[m[36m:[mrouter = [1;31mAPIRouter[m()
+[35mBackend/routers/materials.py[m[36m:[m[32m6[m[36m:[mfrom fastapi import [1;31mAPIRouter[m, File, HTTPException, UploadFile
+[35mBackend/routers/materials.py[m[36m:[m[32m7[m[36m:[mfrom fastapi import [1;31mAPIRouter[m, Depends, File, HTTPException, UploadFile
+[35mBackend/routers/materials.py[m[36m:[m[32m22[m[36m:[mrouter = [1;31mAPIRouter[m()
+[35mBackend/routers/materials.py[m[36m:[m[32m278[m[36m:[m@router.get("/materials/[1;31mrecycle-bin[m")
+[35mBackend/routers/materials.py[m[36m:[m[32m287[m[36m:[m@router.post("/materials/[1;31mrestore[m")
+[35mBackend/routers/materials.py[m[36m:[m[32m288[m[36m:[masync def [1;31mrestore[m_materials(payload: RestoreRequest, u: dict = ADMIN):
+[35mBackend/routers/materials.py[m[36m:[m[32m291[m[36m:[m        return {"[1;31mrestore[md_count": 0, "[1;31mrestore[md_ids": []}
+[35mBackend/routers/materials.py[m[36m:[m[32m302[m[36m:[m            "$set": {"deleted": False, "is_deleted": False, "[1;31mrestore[md_at": now_iso()},
+[35mBackend/routers/materials.py[m[36m:[m[32m306[m[36m:[m    return {"[1;31mrestore[md_count": res.modified_count, "[1;31mrestore[md_ids": ids}
+[35mBackend/routers/materials.py[m[36m:[m[32m469[m[36m:[m@router.post("/api/materials/[1;31mrecycle-bin[m/purge")
+[35mBackend/routers/opname.py[m[36m:[m[32m4[m[36m:[mfrom fastapi import [1;31mAPIRouter[m, HTTPException
+[35mBackend/routers/opname.py[m[36m:[m[32m13[m[36m:[mrouter = [1;31mAPIRouter[m()
+[35mBackend/routers/reports.py[m[36m:[m[32m7[m[36m:[mfrom fastapi import [1;31mAPIRouter[m, File, Form, HTTPException, UploadFile
+[35mBackend/routers/reports.py[m[36m:[m[32m29[m[36m:[mrouter = [1;31mAPIRouter[m()
+[35mBackend/routers/reports.py[m[36m:[m[32m138[m[36m:[m        c.[1;31mrestore[mState()
+[35mBackend/routers/settings.py[m[36m:[m[32m3[m[36m:[mfrom fastapi import [1;31mAPIRouter[m, File, HTTPException, Request, UploadFile
+[35mBackend/routers/settings.py[m[36m:[m[32m11[m[36m:[mrouter = [1;31mAPIRouter[m()
+[35mBackend/routers/transactions.py[m[36m:[m[32m4[m[36m:[mfrom fastapi import [1;31mAPIRouter[m, HTTPException
+[35mBackend/routers/transactions.py[m[36m:[m[32m10[m[36m:[mrouter = [1;31mAPIRouter[m()
+[35mBackend/server.py[m[36m:[m[32m8[m[36m:[mfrom fastapi import [1;31mAPIRouter[m, FastAPI
+[35mBackend/server.py[m[36m:[m[32m37[m[36m:[mapi_router = [1;31mAPIRouter[m(prefix="/api")

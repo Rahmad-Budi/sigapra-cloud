@@ -20,6 +20,57 @@ import { ScanContext, useDebounced } from "@/lib/scan";
 import { endSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import type { Material, Role } from "@/lib/types";
+import { useIdleLogout } from "@/hooks/useIdleLogout";
+
+import { createPortal } from "react-dom";
+
+function IdleWarningModal({
+  open,
+  secondsLeft,
+  onLogout,
+  onStay,
+}: {
+  open: boolean;
+  secondsLeft: number;
+  onLogout: () => void;
+  onStay: () => void;
+}) {
+  if (!open) return null;
+  const mins = Math.floor(secondsLeft / 60);
+  const secs = String(secondsLeft % 60).padStart(2, "0");
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl">
+        <h3 className="text-base font-semibold text-slate-900">Sesi Akan Berakhir</h3>
+        <p className="mt-2 text-sm text-slate-600">
+          Tidak ada aktivitas. Auto-logout dalam{" "}
+          <span className="font-semibold text-red-600">
+            {mins}:{secs}
+          </span>
+          .
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onLogout}
+            className="rounded-lg border px-3 py-1.5 text-sm text-slate-700"
+          >
+            Logout
+          </button>
+          <button
+            type="button"
+            onClick={onStay}
+            className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white"
+          >
+            Tetap Login
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
 
 interface NavItem { to: string; key: TKey; icon: typeof Package; roles?: Role[] }
 const NAV: NavItem[] = [
@@ -146,6 +197,21 @@ export default function AppShell() {
     </NavLink>
   );
 
+  const navigate = useNavigate();
+
+  const idle = useIdleLogout({
+  enabled: true,
+  timeoutMs: 30 * 60 * 1000, // 30 menit; tes cepat pakai 20_000
+  warningMs: 2 * 60 * 1000,  // 2 menit; tes cepat pakai 10_000
+  onLogout: async () => {
+    try {
+      await endSession();
+    } catch {}
+    navigate("/login", { replace: true });
+  },
+});
+
+
   return (
     <ScanContext.Provider value={{ openScanner: () => setScanOpen(true), showMaterial: setQuick, lookupAndShow }}>
       <div className="flex min-h-screen bg-background">
@@ -261,6 +327,8 @@ export default function AppShell() {
     </ScanContext.Provider>
   );
 }
+
+
 
 export function AdminOnly({ children }: { children: React.ReactNode }) {
   const { data } = useMe();

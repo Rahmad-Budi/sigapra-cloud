@@ -17,6 +17,9 @@ COOKIE = "sigapra_session"
 TZ = ZoneInfo(os.environ.get("APP_TZ", "Asia/Pontianak"))
 ROLE_LABEL = {"admin": "Admin Logistik", "operator": "Operator Gudang", "viewer": "Viewer / Manajemen"}
 
+SESSION_HOURS = int(os.environ.get("SESSION_HOURS", "12"))
+IDLE_TIMEOUT_MINUTES = int(os.environ.get("IDLE_TIMEOUT_MINUTES", "0"))  # 0 = nonaktif, mis. 30 untuk aktifkan
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -51,9 +54,23 @@ def verify_pw(p: str, h: str) -> bool:
         return False
 
 
-def make_token(uid: str, days: int) -> str:
-    exp = datetime.now(timezone.utc) + timedelta(days=days)
-    return jwt.encode({"sub": uid, "exp": exp}, SECRET, algorithm="HS256")
+def make_token(
+    uid: str,
+    days: int | None = None,
+    hours: int | None = None,
+    minutes: int | None = None,
+) -> str:
+    now = datetime.now(timezone.utc)
+    if minutes is not None:
+        exp = now + timedelta(minutes=minutes)
+    elif hours is not None:
+        exp = now + timedelta(hours=hours)
+    elif days is not None:
+        exp = now + timedelta(days=days)
+    else:
+        exp = now + timedelta(hours=SESSION_HOURS)
+
+    return jwt.encode({"sub": uid, "iat": int(now.timestamp()), "exp": exp}, SECRET, algorithm="HS256")
 
 
 async def current_user(request: Request) -> dict:
@@ -62,11 +79,29 @@ async def current_user(request: Request) -> dict:
         raise HTTPException(401, "Belum login")
     try:
         uid = jwt.decode(tok, SECRET, algorithms=["HS256"])["sub"]
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(401, "Sesi berakhir, silakan login ulang")
     except jwt.PyJWTError:
         raise HTTPException(401, "Sesi tidak valid")
+
     u = await db.users.find_one({"id": uid, "active": True}, {"_id": 0})
     if not u:
         raise HTTPException(401, "Akun tidak aktif")
+
+    now = datetime.now(timezone.utc)
+    if IDLE_TIMEOUT_MINUTES > 0 and u.get("last_seen_at"):
+        try:
+            last_seen = datetime.fromisoformat(u["last_seen_at"])
+            if last_seen.tzinfo is None:
+                last_seen = last_seen.replace(tzinfo=timezone.utc)
+            if now - last_seen > timedelta(minutes=IDLE_TIMEOUT_MINUTES):
+                raise HTTPException(401, "Sesi berakhir karena tidak ada aktivitas")
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+
+    await db.users.update_one({"id": uid}, {"$set": {"last_seen_at": now.isoformat()}})
     return u
 
 
