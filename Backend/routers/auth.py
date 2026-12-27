@@ -1,12 +1,11 @@
 import uuid
 
-from fastapi import APIRouter, HTTPException, Response, Depends
+from fastapi import APIRouter, HTTPException, Response
 
-from lib.auth import ADMIN, ANY, COOKIE, audit, hash_pw, make_token, now_iso, verify_pw
+from lib.auth import ADMIN, ANY, COOKIE, SESSION_HOURS, audit, hash_pw, make_token, now_iso, verify_pw
 from lib.db import db
 from models.schemas import LoginIn, Message, PasswordChange, ProfileUpdate, UserCreate, UserOut, UserUpdate
-from lib.auth import COOKIE, SESSION_HOURS, audit, make_token, now_iso, verify_pw
-from lib.db import db
+
 router = APIRouter()
 
 
@@ -39,6 +38,7 @@ async def login(body: LoginIn, response: Response):
         f"Login {u['username']}" + (" (ingat saya)" if body.remember else ""),
     )
     return out(u)
+
 
 @router.post("/auth/logout", response_model=Message)
 async def logout(response: Response):
@@ -73,8 +73,9 @@ async def change_password(body: PasswordChange, u: dict = ANY):
 
 
 @router.get("/users", response_model=list[UserOut])
-async def list_users(_: dict = ADMIN):
-    return [out(x) for x in await db.users.find({}, {"_id": 0}).sort("created_at", 1).to_list(1000)]
+async def list_users(include_inactive: bool = False, _: dict = ADMIN):
+    query = {} if include_inactive else {"active": {"$ne": False}}
+    return [out(x) for x in await db.users.find(query, {"_id": 0}).sort("created_at", 1).to_list(1000)]
 
 
 @router.post("/users", response_model=UserOut)
@@ -82,31 +83,43 @@ async def create_user(body: UserCreate, admin: dict = ADMIN):
     uname = body.username.strip().lower()
     if await db.users.find_one({"username": uname}):
         raise HTTPException(409, "Username sudah dipakai")
-    doc = body.model_dump(exclude={"password"}) | {"id": str(uuid.uuid4()), "username": uname, "active": True,
-                                                   "password_hash": hash_pw(body.password), "created_at": now_iso()}
+    doc = body.model_dump(exclude={"password"}) | {
+        "id": str(uuid.uuid4()),
+        "username": uname,
+        "active": True,
+        "password_hash": hash_pw(body.password),
+        "created_at": now_iso(),
+    }
     await db.users.insert_one(dict(doc))
-    await audit(admin, "CREATE_USER", "user", doc["id"], f"Membuat akun {uname} ({body.role})", None,
-                body.model_dump(exclude={"password"}))
+    await audit(
+        admin,
+        "CREATE_USER",
+        "user",
+        doc["id"],
+        f"Membuat akun {uname} ({body.role})",
+        None,
+        body.model_dump(exclude={"password"}),
+    )
     return out(doc)
 
+
 @router.delete("/users/{user_id}", response_model=Message)
-async def delete_user(user_id: str, admin: dict = ADMIN):
+async def delete_user(user_id: str, force: bool = False, admin: dict = ADMIN):
     if user_id == admin["id"]:
-        raise HTTPException(status_code=400, detail="Tidak bisa menghapus akun sendiri")
+        raise HTTPException(400, "Tidak bisa menghapus akun sendiri")
     target = await db.users.find_one({"id": user_id}, {"_id": 0})
     if not target:
-        raise HTTPException(status_code=404, detail="Akun tidak ditemukan")
+        raise HTTPException(404, "Akun tidak ditemukan")
 
     if target.get("role") == "admin" and target.get("active", True):
         active_admins = await db.users.count_documents({"role": "admin", "active": True})
         if active_admins <= 1:
-            raise HTTPException(status_code=400, detail="Minimal harus ada 1 Admin Logistik aktif")
+            raise HTTPException(400, "Minimal harus ada 1 Admin Logistik aktif")
 
     has_tx = await db.transactions.count_documents({"$or": [{"created_by": user_id}, {"user_id": user_id}]}) > 0
     now = now_iso()
 
-    # <-- TARUH BLOK if has_tx: ... else: ... DI SINI
-    if has_tx:
+    if has_tx and not force:
         await db.users.update_one(
             {"id": user_id},
             {"$set": {"active": False, "archived_at": now, "archived_by": admin["id"]}},
@@ -114,14 +127,17 @@ async def delete_user(user_id: str, admin: dict = ADMIN):
         await audit(admin, "ARCHIVE_USER", "user", user_id, f"Mengarsipkan akun {target['username']}", target, {"active": False})
         return Message(message="Akun memiliki riwayat transaksi, jadi diarsipkan & dinonaktifkan")
 
-    else:
-        await db.users.update_one(
-            {"id": user_id},
-            {"$set": {"active": False, "deleted_at": now, "deleted_by": admin["id"]}},
-        )
-        await audit(admin, "DELETE_USER", "user", user_id, f"Menghapus akun {target['username']}", target, {"active": False})
-        return Message(message="Akun berhasil dihapus")
-
+    await db.users.delete_one({"id": user_id})
+    await audit(
+        admin,
+        "DELETE_USER",
+        "user",
+        user_id,
+        f"Menghapus permanen akun {target['username']}",
+        target,
+        {"deleted": True, "force": force},
+    )
+    return Message(message="Akun berhasil dihapus permanen")
 
 
 @router.put("/users/{id}", response_model=UserOut)
@@ -136,6 +152,13 @@ async def update_user(id: str, body: UserUpdate, admin: dict = ADMIN):
         data["password_hash"] = hash_pw(body.password)
     before = {k: u.get(k) for k in body.model_dump(exclude={"password"})}
     await db.users.update_one({"id": id}, {"$set": data})
-    await audit(admin, "UPDATE_USER", "user", id, f"Memperbarui akun {u['username']}" + (" + reset password" if body.password else ""),
-                before, body.model_dump(exclude={"password"}))
+    await audit(
+        admin,
+        "UPDATE_USER",
+        "user",
+        id,
+        f"Memperbarui akun {u['username']}" + (" + reset password" if body.password else ""),
+        before,
+        body.model_dump(exclude={"password"}),
+    )
     return out(u | data)
