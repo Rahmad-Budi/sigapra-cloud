@@ -5,9 +5,9 @@ const LOGOUT_KEY = "sigapra_force_logout";
 
 interface Options {
   enabled: boolean;
-  timeoutMs?: number; // default 30 menit
-  warningMs?: number; // default 2 menit
-  isBusy?: boolean;   // true saat import/upload/opname berjalan
+  timeoutMs?: number;
+  warningMs?: number;
+  isBusy?: boolean;
   onLogout: (reason: string) => void;
 }
 
@@ -26,6 +26,22 @@ export function useIdleLogout({
   const tickTimer = useRef<number | null>(null);
   const deadline = useRef<number>(0);
 
+  const onLogoutRef = useRef(onLogout);
+  const isBusyRef = useRef(isBusy);
+  const showWarningRef = useRef(showWarning);
+
+  useEffect(() => {
+    onLogoutRef.current = onLogout;
+  }, [onLogout]);
+
+  useEffect(() => {
+    isBusyRef.current = isBusy;
+  }, [isBusy]);
+
+  useEffect(() => {
+    showWarningRef.current = showWarning;
+  }, [showWarning]);
+
   const clearTimers = useCallback(() => {
     if (warnTimer.current) window.clearTimeout(warnTimer.current);
     if (logoutTimer.current) window.clearTimeout(logoutTimer.current);
@@ -39,9 +55,9 @@ export function useIdleLogout({
     (reason: string) => {
       clearTimers();
       setShowWarning(false);
-      onLogout(reason);
+      onLogoutRef.current(reason);
     },
-    [clearTimers, onLogout]
+    [clearTimers]
   );
 
   const resetTimers = useCallback(() => {
@@ -64,13 +80,13 @@ export function useIdleLogout({
     }, warnDelay);
 
     logoutTimer.current = window.setTimeout(() => {
-      if (isBusy) {
+      if (isBusyRef.current) {
         resetTimers();
         return;
       }
       finishLogout("Sesi berakhir karena tidak ada aktivitas.");
     }, timeoutMs);
-  }, [clearTimers, enabled, finishLogout, isBusy, timeoutMs, warningMs]);
+  }, [clearTimers, enabled, finishLogout, timeoutMs, warningMs]);
 
   useEffect(() => {
     if (!enabled) {
@@ -81,7 +97,7 @@ export function useIdleLogout({
 
     const events = ["mousemove", "keydown", "click", "scroll", "touchstart"];
     const onActivity = () => {
-      if (!showWarning) resetTimers();
+      if (!showWarningRef.current) resetTimers();
     };
 
     resetTimers();
@@ -110,7 +126,7 @@ export function useIdleLogout({
       window.removeEventListener("storage", onStorage);
       if (bc) bc.close();
     };
-  }, [clearTimers, enabled, finishLogout, resetTimers, showWarning]);
+  }, [clearTimers, enabled, finishLogout, resetTimers]);
 
   return {
     showWarning,
