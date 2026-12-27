@@ -229,7 +229,17 @@ export default function AppShell() {
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b bg-card/85 px-3 backdrop-blur-md md:px-6">
-            <div className="md:hidden"><Link to="/" className="flex size-9 items-center justify-center rounded-md bg-navy font-heading font-black text-signal">S</Link></div>
+            <div className="md:hidden">
+            <Link to="/" className="flex size-9 items-center justify-center overflow-hidden rounded-md bg-white p-0.5">
+            {b.app_logo_id ? (
+            <img src={fileUrl(b.app_logo_id)} alt={b.app_title} className="size-full object-contain" />
+            ) : (
+            <span className="flex size-full items-center justify-center rounded bg-navy font-heading font-black text-signal">S</span>
+            )}
+            </Link>
+            </div>
+
+
             <div className="relative flex-1 md:max-w-xl">
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input data-testid="global-search-input" value={q} placeholder={t("search_ph")} className="h-10 pl-9"
