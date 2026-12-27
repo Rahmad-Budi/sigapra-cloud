@@ -201,8 +201,8 @@ export default function AppShell() {
 
   const idle = useIdleLogout({
   enabled: true,
-  timeoutMs: 25 * 1000, // 30 menit; tes cepat pakai 20_000
-  warningMs: 15 * 1000,  // 2 menit; tes cepat pakai 10_000
+  timeoutMs: 60 * 60 * 1000, // 60 menit; tes cepat pakai 20_000
+  warningMs: 2 * 60 * 1000,  // 2 menit; tes cepat pakai 10_000
   onLogout: async () => {
     try {
       await endSession();
