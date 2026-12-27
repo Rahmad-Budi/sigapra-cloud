@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { KeyRound, Pencil, UserPlus } from "lucide-react";
+import { KeyRound, Pencil, Trash2, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,8 +10,8 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader, SimpleSelect } from "@/components/MaterialBits";
-import { apiGet, apiPost, apiPut, errMsg } from "@/lib/api";
-import { accountWaMessage, fmtDate, openWA, ROLE_LABEL, useBranding } from "@/lib/app";
+import { apiDelete, apiGet, apiPost, apiPut, errMsg } from "@/lib/api";
+import { accountWaMessage, fmtDate, openWA, ROLE_LABEL, useBranding, useMe } from "@/lib/app";
 import { useT } from "@/lib/i18n";
 import type { Role, UserOut } from "@/lib/types";
 
@@ -25,6 +25,20 @@ export default function UsersPage() {
   const b = useBranding();
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ["users"], queryFn: () => apiGet<UserOut[]>("/users") });
+
+  const me = useMe();
+  const isAdminUser = me.data?.role === "admin";
+  const [deleteTarget, setDeleteTarget] = useState<UserOut | null>(null);
+  const deleteMut = useMutation({
+    mutationFn: (id: string) => apiDelete<{ message?: string }>(`/users/${id}`),
+    onSuccess: (res) => {
+      toast.success(res?.message || "Akun berhasil diproses");
+      qc.invalidateQueries({ queryKey: ["users"] });
+      setDeleteTarget(null);
+    },
+    onError: (err) => toast.error(errMsg(err)),
+  });
+
   const [edit, setEdit] = useState<UserOut | "new" | null>(null);
   const [f, setF] = useState<Form>(BLANK);
   const [share, setShare] = useState<{ u: UserOut; pw: string } | null>(null);
@@ -41,6 +55,7 @@ export default function UsersPage() {
   });
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
   const users = list.isError ? [] : list.data ?? [];
+
   return (
     <div>
       <PageHeader title={t("users")} subtitle="Akses terkontrol — tidak ada registrasi publik">
@@ -48,7 +63,17 @@ export default function UsersPage() {
       </PageHeader>
       <Card className="p-0">
         <Table>
-          <TableHeader><TableRow className="bg-muted/60"><TableHead>Nama</TableHead><TableHead>Username</TableHead><TableHead>NIP/NID</TableHead><TableHead>Peran</TableHead><TableHead>Status</TableHead><TableHead>Dibuat</TableHead><TableHead /></TableRow></TableHeader>
+          <TableHeader>
+            <TableRow className="bg-muted/60">
+              <TableHead>Nama</TableHead>
+              <TableHead>Username</TableHead>
+              <TableHead>NIP/NID</TableHead>
+              <TableHead>Peran</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Dibuat</TableHead>
+              <TableHead className="text-right">Aksi</TableHead>
+            </TableRow>
+          </TableHeader>
           <TableBody>
             {users.map((u) => (
               <TableRow key={u.id} data-testid={`user-row-${u.username}`}>
@@ -58,7 +83,25 @@ export default function UsersPage() {
                 <TableCell><span className="rounded bg-secondary px-2 py-0.5 text-xs font-semibold text-secondary-foreground">{ROLE_LABEL[u.role]}</span></TableCell>
                 <TableCell>{u.active ? <span className="text-xs font-semibold text-green-600">Aktif</span> : <span className="text-xs text-red-600">Nonaktif</span>}</TableCell>
                 <TableCell className="text-xs">{fmtDate(u.created_at, false)}</TableCell>
-                <TableCell><Button size="icon-sm" variant="outline" data-testid={`user-edit-${u.username}`} onClick={() => open(u)}><Pencil /></Button></TableCell>
+                <TableCell className="text-right">
+                  <div className="flex items-center justify-end gap-1">
+                    <Button size="icon-sm" variant="outline" data-testid={`user-edit-${u.username}`} onClick={() => open(u)} title="Edit akun">
+                      <Pencil className="size-4" />
+                    </Button>
+                    {isAdminUser && u.id !== me.data?.id && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                        onClick={() => setDeleteTarget(u)}
+                        title="Hapus / Arsipkan akun"
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    )}
+                  </div>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -107,6 +150,35 @@ export default function UsersPage() {
               </Button>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Hapus / Arsipkan Akun</DialogTitle>
+            <DialogDescription>
+              Akun <strong>{deleteTarget?.username}</strong> ({deleteTarget?.role}) akan diproses. Jika punya riwayat transaksi, sistem otomatis mengarsipkan & menonaktifkannya.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)}>
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleteMut.isPending || !deleteTarget}
+              onClick={() => deleteTarget && deleteMut.mutate(deleteTarget.id)}
+            >
+              {deleteMut.isPending ? "Memproses..." : "Ya, Hapus / Arsipkan"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

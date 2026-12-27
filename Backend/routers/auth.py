@@ -1,13 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Response, Depends
 
 from lib.auth import ADMIN, ANY, COOKIE, audit, hash_pw, make_token, now_iso, verify_pw
 from lib.db import db
 from models.schemas import LoginIn, Message, PasswordChange, ProfileUpdate, UserCreate, UserOut, UserUpdate
 from lib.auth import COOKIE, SESSION_HOURS, audit, make_token, now_iso, verify_pw
 from lib.db import db
-
 router = APIRouter()
 
 
@@ -89,6 +88,42 @@ async def create_user(body: UserCreate, admin: dict = ADMIN):
     await audit(admin, "CREATE_USER", "user", doc["id"], f"Membuat akun {uname} ({body.role})", None,
                 body.model_dump(exclude={"password"}))
     return out(doc)
+
+
+@router.delete("/users/{user_id}", response_model=Message)
+async def delete_user(user_id: str, admin: dict = Depends(ADMIN)):
+    if user_id == admin["id"]:
+        raise HTTPException(status_code=400, detail="Tidak bisa menghapus akun sendiri")
+
+    target = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not target:
+        raise HTTPException(status_code=404, detail="Akun tidak ditemukan")
+
+    if target.get("role") == "admin" and target.get("active", True):
+        active_admins = await db.users.count_documents({"role": "admin", "active": True})
+        if active_admins <= 1:
+            raise HTTPException(status_code=400, detail="Minimal harus ada 1 Admin Logistik aktif")
+
+    has_tx = await db.transactions.count_documents({"$or": [{"created_by": user_id}, {"user_id": user_id}]}) > 0
+    now = now_iso()
+
+    # <-- TARUH BLOK if has_tx: ... else: ... DI SINI
+    if has_tx:
+        await db.users.update_one(
+            {"id": user_id},
+            {"$set": {"active": False, "archived_at": now, "archived_by": admin["id"]}},
+        )
+        await audit(admin, "ARCHIVE_USER", "user", user_id, f"Mengarsipkan akun {target['username']}", target, {"active": False})
+        return Message(message="Akun memiliki riwayat transaksi, jadi diarsipkan & dinonaktifkan")
+
+    else:
+        await db.users.update_one(
+            {"id": user_id},
+            {"$set": {"active": False, "deleted_at": now, "deleted_by": admin["id"]}},
+        )
+        await audit(admin, "DELETE_USER", "user", user_id, f"Menghapus akun {target['username']}", target, {"active": False})
+        return Message(message="Akun berhasil dihapus")
+
 
 
 @router.put("/users/{id}", response_model=UserOut)
