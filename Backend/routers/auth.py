@@ -89,12 +89,10 @@ async def create_user(body: UserCreate, admin: dict = ADMIN):
                 body.model_dump(exclude={"password"}))
     return out(doc)
 
-
 @router.delete("/users/{user_id}", response_model=Message)
-async def delete_user(user_id: str, admin: dict = Depends(ADMIN)):
+async def delete_user(user_id: str, admin: dict = ADMIN):
     if user_id == admin["id"]:
         raise HTTPException(status_code=400, detail="Tidak bisa menghapus akun sendiri")
-
     target = await db.users.find_one({"id": user_id}, {"_id": 0})
     if not target:
         raise HTTPException(status_code=404, detail="Akun tidak ditemukan")
