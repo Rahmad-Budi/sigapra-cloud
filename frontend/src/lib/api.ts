@@ -29,14 +29,10 @@ async function request<T>(method: string, path: string, body?: JsonBody): Promis
   // FastAPI reports request-validation failures as 422 with a {detail: [...]} body.
   if (!res.ok) {
     const errBody = await res.json().catch(() => null);
+    if (res.status === 401) {
+      handleUnauthorized(path, "Sesi tidak valid atau sudah kedaluwarsa.");
+    }
     throw new ApiError(res.status, errBody);
-  
-  if (res.status === 401) {
-  handleUnauthorized(path, "Sesi tidak valid atau sudah kedaluwarsa.");
-  throw new Error("Sesi berakhir");
-  }
-
-  
   }
 
   if (res.status === 204) return undefined as T;
@@ -132,4 +128,3 @@ export function handleUnauthorized(path: string, reason = "Sesi berakhir, silaka
     handling401 = false;
   }, 1500);
 }
-
