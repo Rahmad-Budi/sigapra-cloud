@@ -195,6 +195,10 @@ class OpnameItem(BaseModel):
     unit: str
     location: str
     system_stock: float
+    opening_stock: float = 0
+    qty_in: float = 0
+    qty_out: float = 0
+    expected_stock: float | None = None
     counted: float | None = None
     diff: float = 0
     note: str = ""
@@ -207,6 +211,8 @@ class Opname(BaseModel):
     number: str
     title: str
     warehouse: str = ""
+    date_from: str = ""
+    date_to: str = ""
     status: Literal["DRAFT", "SUBMITTED", "APPROVED"]
     items: list[OpnameItem]
     created_by: str
@@ -224,6 +230,8 @@ class OpnameSummary(BaseModel):
     number: str
     title: str
     warehouse: str = ""
+    date_from: str = ""
+    date_to: str = ""
     status: str
     total: int
     counted: int
@@ -235,6 +243,8 @@ class OpnameSummary(BaseModel):
 class OpnameCreate(BaseModel):
     title: str = Field(min_length=1)
     warehouse: str = ""
+    date_from: str = ""
+    date_to: str = ""
 
 
 class OpnameCount(BaseModel):
