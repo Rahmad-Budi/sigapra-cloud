@@ -341,3 +341,24 @@ class BackupStatus(BaseModel):
 
 class Message(BaseModel):
     message: str
+
+
+class UserOut(BaseModel):
+    id: str
+    username: str
+    full_name: str
+    job_title: str = ""
+    nip: str = ""
+    phone: str = ""
+    role: Role
+    active: bool = True
+    created_at: str = ""
+    photo_id: str | None = None
+
+class ProfileUpdate(BaseModel):
+    full_name: str = Field(min_length=1)
+    job_title: str = ""
+    nip: str = ""
+    phone: str = ""
+    username: str = Field(min_length=3)
+    photo_id: str | None = None

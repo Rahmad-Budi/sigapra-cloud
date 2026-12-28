@@ -13,6 +13,13 @@ def out(u: dict) -> UserOut:
     return UserOut(**u)
 
 
+def _norm_photo_id(val: str | None) -> str | None:
+    if val is None:
+        return None
+    cleaned = val.strip()
+    return cleaned or None
+
+
 @router.post("/auth/login", response_model=UserOut)
 async def login(body: LoginIn, response: Response):
     u = await db.users.find_one({"username": body.username.strip().lower()}, {"_id": 0})
@@ -57,6 +64,10 @@ async def update_profile(body: ProfileUpdate, u: dict = ANY):
     if uname != u["username"] and await db.users.find_one({"username": uname}):
         raise HTTPException(409, "Username sudah dipakai")
     data = body.model_dump() | {"username": uname}
+    if body.photo_id is None:
+        data.pop("photo_id", None)
+    else:
+        data["photo_id"] = _norm_photo_id(body.photo_id)
     before = {k: u.get(k) for k in data}
     await db.users.update_one({"id": u["id"]}, {"$set": data})
     await audit(u, "UPDATE_PROFILE", "user", u["id"], "Memperbarui profil", before, data)
@@ -86,6 +97,7 @@ async def create_user(body: UserCreate, admin: dict = ADMIN):
     doc = body.model_dump(exclude={"password"}) | {
         "id": str(uuid.uuid4()),
         "username": uname,
+        "photo_id": _norm_photo_id(getattr(body, "photo_id", None)),
         "active": True,
         "password_hash": hash_pw(body.password),
         "created_at": now_iso(),
@@ -148,9 +160,13 @@ async def update_user(id: str, body: UserUpdate, admin: dict = ADMIN):
     if id == admin["id"] and (body.role != "admin" or not body.active):
         raise HTTPException(400, "Tidak dapat menurunkan / menonaktifkan akun sendiri")
     data = body.model_dump(exclude={"password"})
+    if getattr(body, "photo_id", None) is None:
+        data.pop("photo_id", None)
+    else:
+        data["photo_id"] = _norm_photo_id(body.photo_id)
     if body.password:
         data["password_hash"] = hash_pw(body.password)
-    before = {k: u.get(k) for k in body.model_dump(exclude={"password"})}
+    before = {k: u.get(k) for k in data}
     await db.users.update_one({"id": id}, {"$set": data})
     await audit(
         admin,

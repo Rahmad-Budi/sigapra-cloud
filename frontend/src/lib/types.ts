@@ -13,6 +13,7 @@ export interface UserOut {
   role: Role;
   active: boolean;
   created_at: string;
+  photo_id?: string | null;
 }
 
 export interface MaterialIn {
