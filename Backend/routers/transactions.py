@@ -2,7 +2,7 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, HTTPException
-from lib.auth import ANY, ROLE_LABEL, TZ, WRITERS, audit, now_iso, range_bounds
+from lib.auth import ADMIN, ANY, ROLE_LABEL, TZ, WRITERS, audit, now_iso, range_bounds
 from lib.db import db
 from models.schemas import CategoryCount, ChartPoint, Dashboard, Today, Transaction, TxIn, TxItemIn, WoCheck
 from routers.materials import add_move, find_materials, stock_status, to_material
@@ -102,6 +102,7 @@ async def get_tx(id: str, _: dict = ANY):
         raise HTTPException(404, "Transaksi tidak ditemukan")
     return Transaction(**d)
 
+
 async def _rollback_and_delete_tx(tx_id: str, user: dict) -> bool:
     tx = await db.transactions.find_one({"id": tx_id}, {"_id": 0})
     if not tx:
@@ -141,21 +142,24 @@ async def _rollback_and_delete_tx(tx_id: str, user: dict) -> bool:
 
 
 @router.delete("/transactions/{id}")
-async def delete_tx(id: str, user: dict = WRITERS):
-    ok = await _rollback_and_delete_tx(id, user)
+async def delete_tx(id: str, admin: dict = ADMIN):
+    ok = await _rollback_and_delete_tx(id, admin)
     if not ok:
         raise HTTPException(404, "Transaksi tidak ditemukan")
     return {"deleted": True, "id": id}
 
 
 @router.delete("/transactions")
-async def clear_all_tx(user: dict = WRITERS):
+async def clear_all_tx(confirm: bool = False, admin: dict = ADMIN):
+    if not confirm:
+        raise HTTPException(400, "Konfirmasi diperlukan (confirm=true)")
     all_txs = await db.transactions.find({}, {"_id": 0, "id": 1}).to_list(5000)
     deleted_count = 0
     for t in all_txs:
-        if await _rollback_and_delete_tx(t["id"], user):
+        if await _rollback_and_delete_tx(t["id"], admin):
             deleted_count += 1
     return {"deleted_count": deleted_count}
+
 
 @router.post("/transactions/{id}/return", response_model=Transaction)
 async def return_loan(id: str, u: dict = WRITERS):
