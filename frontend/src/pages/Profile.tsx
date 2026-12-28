@@ -28,14 +28,14 @@ function initials(name?: string) {
 function fileUrl(photoId?: string | null) {
   if (!photoId) return null;
   const base = (import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "");
-  return `${base}/files/${encodeURIComponent(photoId)}`;
+  return `${base}/auth/profile/photo/${encodeURIComponent(photoId)}`;
 }
 
 async function uploadPhoto(file: File): Promise<string> {
   const base = (import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "");
   const fd = new FormData();
   fd.append("file", file);
-  const res = await fetch(`${base}/files/upload`, {
+  const res = await fetch(`${base}/auth/profile/photo`, {
     method: "POST",
     body: fd,
     credentials: "include",
