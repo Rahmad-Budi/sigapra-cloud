@@ -1,15 +1,23 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CalendarRange, ClipboardList, Plus } from "lucide-react";
+import { CalendarRange, ClipboardList, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { PageHeader, SimpleSelect } from "@/components/MaterialBits";
-import { apiGet, apiPost, errMsg } from "@/lib/api";
-import { canWrite, fmtDate, useMe } from "@/lib/app";
+import { apiDelete, apiGet, apiPost, errMsg } from "@/lib/api";
+import { canWrite, fmtDate, isAdmin, useMe } from "@/lib/app";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Material, Opname, OpnameStatus, OpnameSummary } from "@/lib/types";
@@ -32,6 +40,7 @@ function monthRange(offsetMonths = 0): [string, string] {
 export default function OpnameList() {
   const { t } = useT();
   const nav = useNavigate();
+  const qc = useQueryClient();
   const { data: me } = useMe();
   const list = useQuery({ queryKey: ["opnames"], queryFn: () => apiGet<OpnameSummary[]>("/opnames") });
   const mats = useQuery({ queryKey: ["materials", {}], queryFn: () => apiGet<Material[]>("/materials") });
@@ -40,8 +49,10 @@ export default function OpnameList() {
   const [wh, setWh] = useState("ALL");
   const [dateFrom, setDateFrom] = useState(defaultFrom);
   const [dateTo, setDateTo] = useState(defaultTo);
+  const [deleteTarget, setDeleteTarget] = useState<OpnameSummary | null>(null);
   const warehouses = [...new Set((mats.data ?? []).map((m) => m.warehouse.trim().toUpperCase()).filter(Boolean))].sort();
   const invalidRange = Boolean(dateFrom && dateTo && dateFrom > dateTo);
+  const admin = isAdmin(me?.role);
 
   const create = useMutation({
     mutationFn: () =>
@@ -52,8 +63,20 @@ export default function OpnameList() {
         date_to: dateTo,
       }),
     onSuccess: (o) => {
+      qc.invalidateQueries({ queryKey: ["opnames"] });
       toast.success(`Sesi ${o.number} dibuat`);
       nav(`/opname/${o.id}`);
+    },
+    onError: (e) => toast.error(errMsg(e)),
+  });
+
+  const remove = useMutation({
+    mutationFn: (opnameId: string) => apiDelete(`/opnames/${opnameId}`),
+    onSuccess: (_, opnameId) => {
+      qc.invalidateQueries({ queryKey: ["opnames"] });
+      qc.removeQueries({ queryKey: ["opname", opnameId] });
+      toast.success("Riwayat stock opname dihapus");
+      setDeleteTarget(null);
     },
     onError: (e) => toast.error(errMsg(e)),
   });
@@ -80,40 +103,59 @@ export default function OpnameList() {
             </Card>
           )}
           {rows.map((o) => (
-            <Link key={o.id} to={`/opname/${o.id}`} data-testid={`opname-row-${o.number}`}>
-              <Card className="gap-2 p-4 transition-[border-color,box-shadow] duration-200 hover:border-sky-300 hover:shadow-md">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-sm font-bold">{o.number}</span>
-                  <span className={cn("rounded px-2 py-0.5 text-[11px] font-bold", OPNAME_STATUS[o.status].cls)}>
-                    {OPNAME_STATUS[o.status].label}
-                  </span>
-                  {o.discrepancies > 0 && (
-                    <span className="rounded bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-800 dark:bg-red-950 dark:text-red-300">
-                      {`${o.discrepancies} selisih`}
+            <Card
+              key={o.id}
+              data-testid={`opname-row-${o.number}`}
+              className="gap-2 p-4 transition-[border-color,box-shadow] duration-200 hover:border-sky-300 hover:shadow-md"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <Link to={`/opname/${o.id}`} className="min-w-0 flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-sm font-bold">{o.number}</span>
+                    <span className={cn("rounded px-2 py-0.5 text-[11px] font-bold", OPNAME_STATUS[o.status].cls)}>
+                      {OPNAME_STATUS[o.status].label}
                     </span>
-                  )}
-                  {(o.date_from || o.date_to) && (
-                    <span className="inline-flex items-center gap-1 rounded bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-                      <CalendarRange className="size-3" />
-                      {o.date_from || "…"} s/d {o.date_to || "…"}
-                    </span>
-                  )}
-                </div>
-                <p className="font-semibold">
-                  {o.title}{" "}
-                  <span className="text-sm font-normal text-muted-foreground">· {o.warehouse || "Semua Gudang"}</span>
-                </p>
-                <div className="h-2 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full bg-brand transition-[width] duration-300"
-                    style={{ width: `${(o.counted / Math.max(o.total, 1)) * 100}%` }}
-                  />
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {o.counted}/{o.total} dihitung · {o.created_by} · {fmtDate(o.created_at)}
-                </p>
-              </Card>
-            </Link>
+                    {o.discrepancies > 0 && (
+                      <span className="rounded bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-800 dark:bg-red-950 dark:text-red-300">
+                        {`${o.discrepancies} selisih`}
+                      </span>
+                    )}
+                    {(o.date_from || o.date_to) && (
+                      <span className="inline-flex items-center gap-1 rounded bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+                        <CalendarRange className="size-3" />
+                        {o.date_from || "…"} s/d {o.date_to || "…"}
+                      </span>
+                    )}
+                  </div>
+                  <p className="font-semibold">
+                    {o.title}{" "}
+                    <span className="text-sm font-normal text-muted-foreground">· {o.warehouse || "Semua Gudang"}</span>
+                  </p>
+                  <div className="h-2 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full bg-brand transition-[width] duration-300"
+                      style={{ width: `${(o.counted / Math.max(o.total, 1)) * 100}%` }}
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {o.counted}/{o.total} dihitung · {o.created_by} · {fmtDate(o.created_at)}
+                  </p>
+                </Link>
+                {admin && (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="shrink-0 text-muted-foreground hover:text-red-600"
+                    title="Hapus riwayat opname (Admin Logistik)"
+                    data-testid={`opname-delete-${o.number}`}
+                    onClick={() => setDeleteTarget(o)}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                )}
+              </div>
+            </Card>
           ))}
         </div>
         {canWrite(me?.role) && (
@@ -204,6 +246,31 @@ export default function OpnameList() {
           </Card>
         )}
       </div>
+
+      <Dialog open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}>
+        <DialogContent className="sm:max-w-md" data-testid="opname-delete-dialog">
+          <DialogHeader>
+            <DialogTitle>Hapus Riwayat Stock Opname?</DialogTitle>
+            <DialogDescription>
+              Sesi <b>{deleteTarget?.number}</b> ({deleteTarget?.title}) akan dihapus permanen dari daftar riwayat.
+              Mutasi stok yang sudah disetujui sebelumnya tidak ikut dibatalkan.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={remove.isPending}
+              data-testid="opname-delete-confirm"
+              onClick={() => deleteTarget && remove.mutate(deleteTarget.id)}
+            >
+              {remove.isPending ? "Menghapus…" : "Ya, Hapus"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
