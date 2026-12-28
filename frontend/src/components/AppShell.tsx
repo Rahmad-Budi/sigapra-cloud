@@ -119,6 +119,16 @@ function BrandMark({ collapsed }: { collapsed?: boolean }) {
 
 export default function AppShell() {
   const me = useMe();
+    const [avatarFailed, setAvatarFailed] = useState(false);
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [me.data?.photo_id]);
+
+  const avatarSrc =
+    !avatarFailed && me.data?.photo_id
+      ? `${(import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "")}/auth/profile/photo/${encodeURIComponent(me.data.photo_id)}`
+      : null;
+
   const b = useBranding();
   const { t, lang, setLang } = useT();
   const nav = useNavigate();
@@ -283,7 +293,19 @@ export default function AppShell() {
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger data-testid="user-menu-trigger" className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-muted">
-                <div className="flex size-8 items-center justify-center rounded-full bg-navy text-xs font-bold text-white">{me.data?.full_name?.slice(0, 2).toUpperCase() ?? "··"}</div>
+                <div className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-navy text-xs font-bold text-white">
+                {avatarSrc ? (
+                <img
+                src={avatarSrc}
+                alt={me.data?.full_name || "Avatar"}
+            className="size-full object-cover"
+      onError={() => setAvatarFailed(true)}
+    />
+  ) : (
+    me.data?.full_name?.slice(0, 2).toUpperCase() ?? "··"
+  )}
+</div>
+
                 <div className="hidden text-left leading-tight lg:block">
                   <p className="max-w-40 truncate text-sm font-semibold" data-testid="header-user-name">{me.data?.full_name ?? "…"}</p>
                   <p className="text-[11px] text-muted-foreground">{role ? ROLE_LABEL[role] : ""}</p>
