@@ -8,6 +8,7 @@ from models.schemas import LoginIn, Message, PasswordChange, ProfileUpdate, User
 from pathlib import Path
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
+from lib.storage import backup_file, r2_configured, read_file, save_bytes
 
 router = APIRouter()
 
@@ -95,20 +96,35 @@ async def upload_profile_photo(file: UploadFile = File(...), u: dict = ANY):
     if len(content) > MAX_AVATAR_BYTES:
         raise HTTPException(400, "Ukuran foto maksimal 2 MB")
 
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    file_id = f"avatar_{u['id']}_{uuid.uuid4().hex[:12]}{ext}"
-    (UPLOAD_DIR / file_id).write_bytes(content)
+    filename = file.filename or f"avatar_{u['id']}{ext}"
+    rec = await save_bytes(content, filename, file.content_type or "image/jpeg", "avatar", u["id"])
 
-    await db.users.update_one({"id": u["id"]}, {"$set": {"photo_id": file_id}})
-    await audit(u, "UPDATE_PROFILE_PHOTO", "user", u["id"], "Mengunggah foto profil", None, {"photo_id": file_id})
-    return {"id": file_id, "photo_id": file_id}
+    if r2_configured() and not rec.get("cloud_path"):
+        await backup_file(rec, content)
+
+    await db.users.update_one({"id": u["id"]}, {"$set": {"photo_id": rec["id"]}})
+    await audit(u, "UPDATE_PROFILE_PHOTO", "user", u["id"], "Mengunggah foto profil", None, {"photo_id": rec["id"]})
+    return {"id": rec["id"], "photo_id": rec["id"]}
+
 
 @router.get("/auth/profile/photo/{file_id}")
 async def get_profile_photo(file_id: str):
-    target = UPLOAD_DIR / file_id
-    if not target.exists():
-        raise HTTPException(404, "Foto tidak ditemukan")
-    return FileResponse(target)
+    rec, data = await read_file(file_id)
+    return Response(
+        data,
+        media_type=rec.get("content_type") or "image/jpeg",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+@router.delete("/auth/profile/photo", response_model=Message)
+async def delete_profile_photo(u: dict = ANY):
+    old_id = _norm_photo_id(u.get("photo_id"))
+    await db.users.update_one({"id": u["id"]}, {"$set": {"photo_id": None}})
+    if old_id:
+        await db.files.update_one({"id": old_id}, {"$set": {"is_deleted": True}})
+        await audit(u, "DELETE_PROFILE_PHOTO", "user", u["id"], "Menghapus foto profil", {"photo_id": old_id}, None)
+    return Message(message="Foto profil dihapus")
 
 
 @router.put("/auth/password", response_model=Message)
