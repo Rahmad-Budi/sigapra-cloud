@@ -135,6 +135,10 @@ export interface OpnameItem {
   unit: string;
   location: string;
   system_stock: number;
+  opening_stock: number;
+  qty_in: number;
+  qty_out: number;
+  expected_stock: number | null;
   counted: number | null;
   diff: number;
   note: string;
@@ -147,6 +151,8 @@ export interface Opname {
   number: string;
   title: string;
   warehouse: string;
+  date_from: string;
+  date_to: string;
   status: OpnameStatus;
   items: OpnameItem[];
   created_by: string;
@@ -164,6 +170,8 @@ export interface OpnameSummary {
   number: string;
   title: string;
   warehouse: string;
+  date_from: string;
+  date_to: string;
   status: OpnameStatus;
   total: number;
   counted: number;
@@ -171,6 +179,22 @@ export interface OpnameSummary {
   created_by: string;
   created_at: string;
 }
+
+export interface OpnameItemMovesResponse {
+  material_id: string;
+  stockcode: string;
+  name: string;
+  unit: string;
+  date_from: string;
+  date_to: string;
+  opening_stock: number;
+  qty_in: number;
+  qty_out: number;
+  expected_stock: number;
+  system_stock: number;
+  moves: StockMove[];
+}
+
 
 export interface AuditLog {
   id: string;
