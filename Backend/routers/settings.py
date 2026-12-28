@@ -7,6 +7,7 @@ from lib.auth import ADMIN, ANY, WRITERS, audit, current_user, range_bounds
 from lib.db import db
 from lib.storage import backup_file, read_file, save_upload
 from models.schemas import AuditLog, BackupStatus, Branding, FileOut
+from models.schemas import AuditLog, BackupStatus, Branding, FileOut, Message
 
 router = APIRouter()
 SLOTS = {"app_logo": "app_logo_id", "unit_logo": "unit_logo_id", "favicon": "favicon_id"}
@@ -72,6 +73,46 @@ async def audit_logs(start: str = "", end: str = "", action: str = "", q: str = 
         f["$or"] = [{"user_name": rx}, {"detail": rx}, {"entity": rx}]
     docs = await db.audit_logs.find(f, {"_id": 0}).sort("created_at", -1).to_list(3000)
     return [AuditLog(**d) for d in docs]
+
+
+@router.delete("/audit-logs", response_model=Message)
+async def delete_audit_logs(
+    start: str = "",
+    end: str = "",
+    action: str = "",
+    q: str = "",
+    clear_all: bool = False,
+    u: dict = ADMIN,
+):
+    has_filter = any([start, end, action, q])
+    if not clear_all and not has_filter:
+        raise HTTPException(400, "Pilih filter atau aktifkan hapus semua log")
+
+    f: dict = {}
+    if not clear_all:
+        f = range_bounds(start or None, end or None)
+        if action:
+            f["action"] = action
+        if q:
+            rx = {"$regex": re.escape(q), "$options": "i"}
+            f["$or"] = [{"user_name": rx}, {"detail": rx}, {"entity": rx}]
+
+    total = await db.audit_logs.count_documents(f)
+    if total == 0:
+        return Message(message="Tidak ada entri log yang cocok untuk dihapus")
+
+    await db.audit_logs.delete_many(f)
+    scope = "semua log" if clear_all else "log terfilter"
+    await audit(
+        u,
+        "CLEAR_AUDIT_LOGS",
+        "audit",
+        "bulk",
+        f"Menghapus {total} entri {scope}",
+        {"deleted_count": total, "clear_all": clear_all, "start": start, "end": end, "action": action, "q": q},
+        None,
+    )
+    return Message(message=f"{total} entri log berhasil dihapus")
 
 
 @router.get("/settings/backup", response_model=BackupStatus)
