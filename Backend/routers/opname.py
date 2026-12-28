@@ -303,3 +303,16 @@ async def export_opname(id: str, fmt: str = "pdf", paper: str = "A4L", only_diff
         data, mt, name = build_pdf(b, files, title, period, hdr, rows, paper, u["full_name"]), "application/pdf", f"{d['number']}.pdf"
     await audit(u, "EXPORT_REPORT", "opname", id, f"Export selisih {d['number']} ({fmt.upper()})")
     return Response(data, media_type=mt, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+@router.delete("/opnames/{id}", response_model=dict)
+async def delete_opname(id: str, u: dict = ADMIN):
+    d = await load(id)
+    await db.stock_opnames.delete_one({"id": id})
+    await audit(
+        u,
+        "OPNAME_DELETE",
+        "opname",
+        id,
+        f"Hapus riwayat stock opname {d['number']} ({d['title']}, status {d['status']})",
+    )
+    return {"deleted": True, "id": id, "number": d["number"]}
