@@ -505,66 +505,66 @@ export default function OpnameDetail() {
 
       <Dialog open={!!movesTarget} onOpenChange={(v) => !v && setMovesTarget(null)}>
         <DialogContent
-          className="max-h-[85vh] w-[95vw] max-w-3xl overflow-hidden flex flex-col"
+          className="flex max-h-[88vh] !w-[94vw] !max-w-[1120px] flex-col overflow-hidden sm:!max-w-[1120px]"
           data-testid="opname-moves-dialog"
         >
           {movesTarget && (
             <>
-              <DialogHeader className="shrink-0 pr-6">
-                <DialogTitle className="flex items-center gap-2 text-base">
+              <DialogHeader className="shrink-0 pr-8">
+                <DialogTitle className="flex items-center gap-2 text-lg">
                   <CodeBadge code={movesTarget.stockcode} /> Riwayat Mutasi Periode
                 </DialogTitle>
-                <DialogDescription className="truncate">
+                <DialogDescription className="truncate text-sm">
                   {movesTarget.name} · {o.date_from || "…"} s/d {o.date_to || "…"}
                 </DialogDescription>
               </DialogHeader>
               {movesQ.isLoading ? (
-                <p className="py-6 text-sm text-muted-foreground">Memuat mutasi…</p>
+                <p className="py-8 text-sm text-muted-foreground">Memuat mutasi…</p>
               ) : movesQ.isError || !movesQ.data ? (
-                <p className="py-6 text-sm text-red-600">Gagal memuat mutasi periode.</p>
+                <p className="py-8 text-sm text-red-600">Gagal memuat mutasi periode.</p>
               ) : (
                 <div className="flex min-h-0 flex-1 flex-col gap-3">
-                  <div className="grid shrink-0 grid-cols-4 gap-2 rounded-lg bg-muted p-3 text-center text-xs">
+                  <div className="grid shrink-0 grid-cols-4 gap-3 rounded-lg bg-muted p-3.5 text-center text-sm">
                     <div>
-                      <p className="text-muted-foreground">Stok Awal</p>
-                      <p className="font-mono font-bold">{fmtNum(movesQ.data.opening_stock)}</p>
+                      <p className="text-xs text-muted-foreground">Stok Awal</p>
+                      <p className="font-mono text-base font-bold">{fmtNum(movesQ.data.opening_stock)}</p>
                     </div>
                     <div>
-                      <p className="text-muted-foreground">Masuk</p>
-                      <p className="font-mono font-bold text-green-600">+{fmtNum(movesQ.data.qty_in)}</p>
+                      <p className="text-xs text-muted-foreground">Masuk</p>
+                      <p className="font-mono text-base font-bold text-green-600">+{fmtNum(movesQ.data.qty_in)}</p>
                     </div>
                     <div>
-                      <p className="text-muted-foreground">Keluar</p>
-                      <p className="font-mono font-bold text-amber-600">-{fmtNum(movesQ.data.qty_out)}</p>
+                      <p className="text-xs text-muted-foreground">Keluar</p>
+                      <p className="font-mono text-base font-bold text-amber-600">-{fmtNum(movesQ.data.qty_out)}</p>
                     </div>
                     <div>
-                      <p className="text-muted-foreground">Teoretis</p>
-                      <p className="font-mono font-bold text-brand">{fmtNum(movesQ.data.expected_stock)}</p>
+                      <p className="text-xs text-muted-foreground">Teoretis</p>
+                      <p className="font-mono text-base font-bold text-brand">{fmtNum(movesQ.data.expected_stock)}</p>
                     </div>
                   </div>
-                  <div className="min-h-0 flex-1 overflow-auto rounded-md border">
-                    <Table className="table-fixed w-full">
+                  <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden rounded-md border">
+                    <Table className="w-full table-fixed">
                       <TableHeader>
                         <TableRow className="bg-muted/60">
-                          <TableHead className="w-[125px]">Tanggal</TableHead>
-                          <TableHead className="w-[165px]">Ref</TableHead>
-                          <TableHead className="w-[75px] text-right">Masuk</TableHead>
-                          <TableHead className="w-[75px] text-right">Keluar</TableHead>
+                          <TableHead className="w-[165px]">Tanggal</TableHead>
+                          <TableHead className="w-[240px]">Ref</TableHead>
+                          <TableHead className="w-[95px] text-right">Masuk</TableHead>
+                          <TableHead className="w-[95px] text-right">Keluar</TableHead>
                           <TableHead>Catatan</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {movesQ.data.moves.length === 0 ? (
                           <TableRow>
-                            <TableCell colSpan={5} className="py-6 text-center text-xs text-muted-foreground">
+                            <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
                               Tidak ada mutasi pada rentang waktu ini.
                             </TableCell>
                           </TableRow>
                         ) : (
                           movesQ.data.moves.map((m, idx) => (
                             <TableRow key={m.id || idx}>
-                              <TableCell className="text-xs whitespace-nowrap">{fmtDate(m.created_at)}</TableCell>
-                              <TableCell className="truncate font-mono text-xs" title={m.ref || m.kind}>
+                              <TableCell className="whitespace-nowrap text-xs">{fmtDate(m.created_at)}</TableCell>
+                              <TableCell className="break-all font-mono text-xs" title={m.ref || m.kind}>
                                 {m.ref || m.kind}
                               </TableCell>
                               <TableCell className="text-right font-mono text-xs text-green-600">
