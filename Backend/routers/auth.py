@@ -5,8 +5,19 @@ from fastapi import APIRouter, HTTPException, Response
 from lib.auth import ADMIN, ANY, COOKIE, SESSION_HOURS, audit, hash_pw, make_token, now_iso, verify_pw
 from lib.db import db
 from models.schemas import LoginIn, Message, PasswordChange, ProfileUpdate, UserCreate, UserOut, UserUpdate
+from pathlib import Path
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse
 
 router = APIRouter()
+
+UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads"
+ALLOWED_AVATAR_TYPES = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+}
+MAX_AVATAR_BYTES = 2 * 1024 * 1024
 
 
 def out(u: dict) -> UserOut:
@@ -72,6 +83,32 @@ async def update_profile(body: ProfileUpdate, u: dict = ANY):
     await db.users.update_one({"id": u["id"]}, {"$set": data})
     await audit(u, "UPDATE_PROFILE", "user", u["id"], "Memperbarui profil", before, data)
     return out(u | data)
+
+
+@router.post("/auth/profile/photo", response_model=dict)
+async def upload_profile_photo(file: UploadFile = File(...), u: dict = ANY):
+    ext = ALLOWED_AVATAR_TYPES.get(file.content_type or "")
+    if not ext:
+        raise HTTPException(400, "Format harus JPG, PNG, atau WebP")
+
+    content = await file.read()
+    if len(content) > MAX_AVATAR_BYTES:
+        raise HTTPException(400, "Ukuran foto maksimal 2 MB")
+
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    file_id = f"avatar_{u['id']}_{uuid.uuid4().hex[:12]}{ext}"
+    (UPLOAD_DIR / file_id).write_bytes(content)
+
+    await db.users.update_one({"id": u["id"]}, {"$set": {"photo_id": file_id}})
+    await audit(u, "UPDATE_PROFILE_PHOTO", "user", u["id"], "Mengunggah foto profil", None, {"photo_id": file_id})
+    return {"id": file_id, "photo_id": file_id}
+
+@router.get("/auth/profile/photo/{file_id}")
+async def get_profile_photo(file_id: str):
+    target = UPLOAD_DIR / file_id
+    if not target.exists():
+        raise HTTPException(404, "Foto tidak ditemukan")
+    return FileResponse(target)
 
 
 @router.put("/auth/password", response_model=Message)
