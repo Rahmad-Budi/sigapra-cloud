@@ -12,6 +12,7 @@ import {
   RotateCcw,
   ScanLine,
   Send,
+  Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,6 +50,10 @@ function expectedOf(it: OpnameItem): number {
   return it.expected_stock ?? it.system_stock;
 }
 
+function autoDiffOf(it: OpnameItem): number {
+  return it.system_stock - expectedOf(it);
+}
+
 export default function OpnameDetail() {
   const { id } = useParams();
   const qc = useQueryClient();
@@ -70,6 +75,7 @@ export default function OpnameDetail() {
   };
   const [decisionNote, setDecisionNote] = useState("");
   const [onlyDiff, setOnlyDiff] = useState(true);
+  const [autoSyncing, setAutoSyncing] = useState(false);
 
   const [movesTarget, setMovesTarget] = useState<OpnameItem | null>(null);
   const movesQ = useQuery({
@@ -85,19 +91,38 @@ export default function OpnameDetail() {
   };
 
   const count = useMutation({
-    mutationFn: () =>
-      apiPut<Opname>(`/opnames/${id}/count`, {
-        material_id: target?.material_id,
-        counted: Number(qty),
-        note,
-      }),
+    mutationFn: ({ material_id, counted, note: itemNote }: { material_id: string; counted: number; note: string }) =>
+      apiPut<Opname>(`/opnames/${id}/count`, { material_id, counted, note: itemNote }),
     onSuccess: (d) => {
       refresh(d);
-      toast.success(`${target?.stockcode} tercatat`);
+      toast.success("Catatan / rekonsiliasi tersimpan");
       setTarget(null);
     },
     onError: (e) => toast.error(errMsg(e)),
   });
+
+  const syncAllBySystem = async () => {
+    if (!o) return;
+    setAutoSyncing(true);
+    try {
+      let latest = o;
+      for (const it of o.items) {
+        const diff = autoDiffOf(it);
+        const autoNote = diff === 0 ? "Sesuai rekonsiliasi sistem" : `Selisih sistem vs teoretis (${diff > 0 ? "+" : ""}${fmtNum(diff)})`;
+        latest = await apiPut<Opname>(`/opnames/${id}/count`, {
+          material_id: it.material_id,
+          counted: it.system_stock,
+          note: it.note || autoNote,
+        });
+      }
+      refresh(latest);
+      toast.success(`${o.items.length} material disinkronkan otomatis by sistem`);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setAutoSyncing(false);
+    }
+  };
 
   const action = useMutation({
     mutationFn: (a: "submit" | "approve" | "reject") =>
@@ -120,7 +145,7 @@ export default function OpnameDetail() {
 
   const openCount = (it: OpnameItem) => {
     setTarget(it);
-    setQty(it.counted === null ? "" : String(it.counted));
+    setQty(it.counted === null ? String(it.system_stock) : String(it.counted));
     setNote(it.note);
   };
 
@@ -145,25 +170,32 @@ export default function OpnameDetail() {
 
   const exp = (fmt: "xlsx" | "pdf") =>
     apiDownload(`/opnames/${id}/export?fmt=${fmt}&only_diff=${onlyDiff}`)
-      .then(() => toast.success("Laporan selisih diunduh"))
+      .then(() => toast.success("Laporan rekonsiliasi diunduh"))
       .catch((e) => toast.error(errMsg(e)));
 
   if (!o) return <p className="text-sm text-muted-foreground">{q.isLoading ? "Memuat…" : "Sesi tidak dapat dimuat."}</p>;
 
-  const counted = o.items.filter((i) => i.counted !== null);
-  const diffs = counted.filter((i) => i.diff !== 0);
-  const net = diffs.reduce((s, i) => s + i.diff, 0);
-  const shown = o.items.filter((i) =>
+  const rowsWithDiff = o.items.map((i) => {
+    const effectiveDiff = i.counted !== null ? i.diff : autoDiffOf(i);
+    return { item: i, effectiveDiff, isCounted: i.counted !== null };
+  });
+
+  const countedCount = rowsWithDiff.filter((r) => r.isCounted).length;
+  const diffs = rowsWithDiff.filter((r) => r.effectiveDiff !== 0);
+  const net = diffs.reduce((s, r) => s + r.effectiveDiff, 0);
+  const shown = rowsWithDiff.filter(({ item, effectiveDiff, isCounted }) =>
     filter === "all"
       ? true
       : filter === "pending"
-        ? i.counted === null
+        ? !isCounted
         : filter === "diff"
-          ? i.counted !== null && i.diff !== 0
-          : i.counted !== null && i.diff === 0
+          ? effectiveDiff !== 0
+          : effectiveDiff === 0
   );
+
   const draft = o.status === "DRAFT";
   const writer = canWrite(me?.role);
+  const canSubmit = draft && writer && o.items.length > 0;
   const targetExpected = target ? expectedOf(target) : 0;
 
   return (
@@ -202,15 +234,11 @@ export default function OpnameDetail() {
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
           ["Total Item", o.items.length, ""],
-          ["Sudah Dihitung", counted.length, "text-brand"],
+          ["Terekonsiliasi", `${countedCount}/${o.items.length}`, "text-brand"],
           ["Ada Selisih", diffs.length, diffs.length ? "text-red-600" : ""],
           ["Selisih Bersih", (net > 0 ? "+" : "") + fmtNum(net), net ? "text-amber-600" : ""],
         ].map(([l, v, c]) => (
-          <Card
-            key={l as string}
-            className="gap-1 p-4"
-            data-testid={`opname-stat-${(l as string).toLowerCase().replace(/\s/g, "-")}`}
-          >
+          <Card key={l as string} className="gap-1 p-4">
             <p className="text-xs uppercase tracking-wide text-muted-foreground">{l}</p>
             <p className={cn("font-heading text-3xl font-black", c as string)}>{v}</p>
           </Card>
@@ -222,9 +250,8 @@ export default function OpnameDetail() {
           <div className="flex flex-1 gap-2">
             <Input
               data-testid="opname-scan-input"
-              autoFocus
               className="font-mono"
-              placeholder="Scan / ketik stockcode bin + Enter"
+              placeholder="Cari / scan stockcode untuk catatan"
               value={code}
               onChange={(e) => setCode(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && findAndOpen(code)}
@@ -235,6 +262,17 @@ export default function OpnameDetail() {
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
+          {draft && writer && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={autoSyncing || action.isPending}
+              onClick={syncAllBySystem}
+            >
+              <Sparkles className="size-4" />
+              {autoSyncing ? "Menyinkronkan…" : "Rekonsiliasi Otomatis"}
+            </Button>
+          )}
           <label className="flex items-center gap-1.5 text-xs">
             <Checkbox checked={onlyDiff} onCheckedChange={(c) => setOnlyDiff(Boolean(c))} data-testid="opname-only-diff" />{" "}
             Hanya selisih
@@ -245,11 +283,11 @@ export default function OpnameDetail() {
           <Button variant="outline" size="sm" data-testid="opname-export-pdf" onClick={() => exp("pdf")}>
             <FileText className="text-red-600" /> PDF
           </Button>
-          {draft && writer && (
+          {canSubmit && (
             <Button
               size="sm"
               data-testid="opname-submit-button"
-              disabled={!counted.length || action.isPending}
+              disabled={action.isPending || autoSyncing}
               onClick={() => setSubmitOpen(true)}
             >
               <Send /> Ajukan Persetujuan
@@ -312,20 +350,19 @@ export default function OpnameDetail() {
               <TableHead className="text-right">Keluar</TableHead>
               <TableHead className="text-right">Teoretis</TableHead>
               <TableHead className="text-right">Sistem</TableHead>
-              <TableHead className="text-right">Fisik</TableHead>
               <TableHead className="text-right">Selisih</TableHead>
               <TableHead>Keterangan</TableHead>
-              <TableHead className="text-right">Aksi</TableHead>
+              <TableHead className="text-right">Detail</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {shown.map((i) => {
+            {shown.map(({ item: i, effectiveDiff }) => {
               const theo = expectedOf(i);
               return (
                 <TableRow
                   key={i.material_id}
                   data-testid={`opname-item-${i.stockcode}`}
-                  className={cn(i.counted !== null && i.diff !== 0 && "bg-red-50/70 dark:bg-red-950/30")}
+                  className={cn(effectiveDiff !== 0 && "bg-red-50/70 dark:bg-red-950/30")}
                 >
                   <TableCell>
                     <CodeBadge code={i.stockcode} />
@@ -344,34 +381,26 @@ export default function OpnameDetail() {
                   <TableCell className="text-right font-mono font-semibold">
                     {fmtNum(theo)} <span className="text-[11px] text-muted-foreground">{i.unit}</span>
                   </TableCell>
-                  <TableCell className="text-right font-mono text-xs text-muted-foreground">
-                    {fmtNum(i.system_stock)}
-                  </TableCell>
                   <TableCell className="text-right font-mono font-bold">
-                    {i.counted === null ? (
-                      <span className="text-xs font-normal text-muted-foreground">belum</span>
-                    ) : (
-                      fmtNum(i.counted)
-                    )}
+                    {fmtNum(i.system_stock)}
                   </TableCell>
                   <TableCell
                     className={cn(
                       "text-right font-mono font-bold",
-                      i.diff > 0 ? "text-green-600" : i.diff < 0 ? "text-red-600" : ""
+                      effectiveDiff > 0 ? "text-green-600" : effectiveDiff < 0 ? "text-red-600" : "text-muted-foreground"
                     )}
                   >
-                    {i.counted === null ? "-" : i.diff === 0 ? "✓" : (i.diff > 0 ? "+" : "") + fmtNum(i.diff)}
+                    {effectiveDiff === 0 ? "✓" : (effectiveDiff > 0 ? "+" : "") + fmtNum(effectiveDiff)}
                   </TableCell>
-                  <TableCell className="max-w-44 text-xs">
-                    {i.note}
-                    {i.counted_by && <p className="text-muted-foreground">{i.counted_by}</p>}
+                  <TableCell className="max-w-48 truncate text-xs" title={i.note}>
+                    {i.note || (effectiveDiff === 0 ? "Sesuai periode" : "Perlu cek mutasi")}
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="inline-flex items-center gap-1">
                       <Button
                         size="sm"
                         variant="ghost"
-                        title="Lihat mutasi periode"
+                        title="Riwayat mutasi periode"
                         data-testid={`opname-moves-${i.stockcode}`}
                         onClick={() => setMovesTarget(i)}
                       >
@@ -384,7 +413,7 @@ export default function OpnameDetail() {
                           data-testid={`opname-count-${i.stockcode}`}
                           onClick={() => openCount(i)}
                         >
-                          Hitung
+                          Catatan
                         </Button>
                       )}
                     </div>
@@ -424,41 +453,31 @@ export default function OpnameDetail() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-lg bg-muted p-3">
-                  <p className="text-xs text-muted-foreground">Stok sistem saat ini</p>
+                  <p className="text-xs text-muted-foreground">Stok sistem</p>
                   <p className="font-heading text-2xl font-black">
                     {fmtNum(target.system_stock)} {target.unit}
                   </p>
                 </div>
                 <div className="space-y-1">
-                  <Label>Jumlah fisik ({target.unit})</Label>
+                  <Label>Nilai audit ({target.unit})</Label>
                   <Input
                     type="number"
                     min={0}
-                    autoFocus
                     data-testid="opname-count-qty"
                     className="h-12 text-center font-mono text-xl"
                     value={qty}
                     onChange={(e) => setQty(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && qty !== "" && count.mutate()}
                   />
                 </div>
               </div>
-              {qty !== "" && Number(qty) !== targetExpected && (
-                <p
-                  className="rounded border border-red-300 bg-red-50 p-2 text-sm font-semibold text-red-700 dark:bg-red-950 dark:text-red-300"
-                  data-testid="opname-count-diff"
-                >
-                  {`Selisih vs teoretis: ${Number(qty) - targetExpected > 0 ? "+" : ""}${fmtNum(Number(qty) - targetExpected)} ${target.unit}`}
-                </p>
-              )}
               <div className="space-y-1">
-                <Label>Keterangan selisih / catatan</Label>
+                <Label>Keterangan / catatan selisih</Label>
                 <Textarea
                   data-testid="opname-count-note"
                   rows={2}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="mis. 1 unit rusak, mutasi WO belum tercatat"
+                  placeholder="mis. mutasi WO belum terposting, saldo awal migrasi"
                 />
               </div>
               <DialogFooter>
@@ -468,9 +487,15 @@ export default function OpnameDetail() {
                 <Button
                   data-testid="opname-count-save"
                   disabled={qty === "" || Number(qty) < 0 || count.isPending}
-                  onClick={() => count.mutate()}
+                  onClick={() =>
+                    count.mutate({
+                      material_id: target.material_id,
+                      counted: Number(qty),
+                      note,
+                    })
+                  }
                 >
-                  Simpan Hitungan
+                  Simpan Catatan
                 </Button>
               </DialogFooter>
             </>
@@ -479,24 +504,27 @@ export default function OpnameDetail() {
       </Dialog>
 
       <Dialog open={!!movesTarget} onOpenChange={(v) => !v && setMovesTarget(null)}>
-        <DialogContent className="sm:max-w-2xl" data-testid="opname-moves-dialog">
+        <DialogContent
+          className="max-h-[85vh] w-[95vw] max-w-3xl overflow-hidden flex flex-col"
+          data-testid="opname-moves-dialog"
+        >
           {movesTarget && (
             <>
-              <DialogHeader>
-                <DialogTitle className="flex items-center gap-2">
+              <DialogHeader className="shrink-0 pr-6">
+                <DialogTitle className="flex items-center gap-2 text-base">
                   <CodeBadge code={movesTarget.stockcode} /> Riwayat Mutasi Periode
                 </DialogTitle>
-                <DialogDescription>
+                <DialogDescription className="truncate">
                   {movesTarget.name} · {o.date_from || "…"} s/d {o.date_to || "…"}
                 </DialogDescription>
               </DialogHeader>
               {movesQ.isLoading ? (
-                <p className="text-sm text-muted-foreground">Memuat mutasi…</p>
+                <p className="py-6 text-sm text-muted-foreground">Memuat mutasi…</p>
               ) : movesQ.isError || !movesQ.data ? (
-                <p className="text-sm text-red-600">Gagal memuat mutasi periode.</p>
+                <p className="py-6 text-sm text-red-600">Gagal memuat mutasi periode.</p>
               ) : (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-4 gap-2 rounded-lg bg-muted p-3 text-center text-xs">
+                <div className="flex min-h-0 flex-1 flex-col gap-3">
+                  <div className="grid shrink-0 grid-cols-4 gap-2 rounded-lg bg-muted p-3 text-center text-xs">
                     <div>
                       <p className="text-muted-foreground">Stok Awal</p>
                       <p className="font-mono font-bold">{fmtNum(movesQ.data.opening_stock)}</p>
@@ -514,36 +542,40 @@ export default function OpnameDetail() {
                       <p className="font-mono font-bold text-brand">{fmtNum(movesQ.data.expected_stock)}</p>
                     </div>
                   </div>
-                  <div className="max-h-72 overflow-auto rounded-md border">
-                    <Table>
+                  <div className="min-h-0 flex-1 overflow-auto rounded-md border">
+                    <Table className="table-fixed w-full">
                       <TableHeader>
                         <TableRow className="bg-muted/60">
-                          <TableHead>Tanggal</TableHead>
-                          <TableHead>Ref</TableHead>
-                          <TableHead className="text-right">Masuk</TableHead>
-                          <TableHead className="text-right">Keluar</TableHead>
+                          <TableHead className="w-[125px]">Tanggal</TableHead>
+                          <TableHead className="w-[165px]">Ref</TableHead>
+                          <TableHead className="w-[75px] text-right">Masuk</TableHead>
+                          <TableHead className="w-[75px] text-right">Keluar</TableHead>
                           <TableHead>Catatan</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {movesQ.data.moves.length === 0 ? (
                           <TableRow>
-                            <TableCell colSpan={5} className="text-center text-xs text-muted-foreground">
+                            <TableCell colSpan={5} className="py-6 text-center text-xs text-muted-foreground">
                               Tidak ada mutasi pada rentang waktu ini.
                             </TableCell>
                           </TableRow>
                         ) : (
                           movesQ.data.moves.map((m, idx) => (
                             <TableRow key={m.id || idx}>
-                              <TableCell className="text-xs">{fmtDate(m.created_at)}</TableCell>
-                              <TableCell className="font-mono text-xs">{m.ref || m.kind}</TableCell>
+                              <TableCell className="text-xs whitespace-nowrap">{fmtDate(m.created_at)}</TableCell>
+                              <TableCell className="truncate font-mono text-xs" title={m.ref || m.kind}>
+                                {m.ref || m.kind}
+                              </TableCell>
                               <TableCell className="text-right font-mono text-xs text-green-600">
                                 {m.qty_in ? `+${fmtNum(m.qty_in)}` : "-"}
                               </TableCell>
                               <TableCell className="text-right font-mono text-xs text-amber-600">
                                 {m.qty_out ? `-${fmtNum(m.qty_out)}` : "-"}
                               </TableCell>
-                              <TableCell className="text-xs">{m.note || m.user_name}</TableCell>
+                              <TableCell className="break-words text-xs" title={m.note || m.user_name}>
+                                {m.note || m.user_name}
+                              </TableCell>
                             </TableRow>
                           ))
                         )}
@@ -560,9 +592,9 @@ export default function OpnameDetail() {
       <Dialog open={submitOpen} onOpenChange={(v) => !v && setSubmitOpen(false)}>
         <DialogContent className="sm:max-w-md" data-testid="opname-submit-dialog">
           <DialogHeader>
-            <DialogTitle>Ajukan Persetujuan Stock Opname</DialogTitle>
+            <DialogTitle>Ajukan Persetujuan Rekonsiliasi</DialogTitle>
             <DialogDescription>
-              Ajukan hasil hitung untuk persetujuan Admin? Penghitungan akan dikunci.
+              Ajukan hasil rekonsiliasi periode untuk persetujuan Admin?
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -584,17 +616,17 @@ export default function OpnameDetail() {
         <DialogContent className="sm:max-w-md" data-testid="opname-decision-dialog">
           <DialogHeader>
             <DialogTitle>
-              {decide === "approve" ? "Setujui & Sesuaikan Stok" : "Kembalikan untuk Hitung Ulang"}
+              {decide === "approve" ? "Setujui & Sesuaikan Stok" : "Kembalikan untuk Cek Ulang"}
             </DialogTitle>
             <DialogDescription>
               {decide === "approve"
-                ? `${diffs.length} material akan disesuaikan. Penyesuaian dicatat di Kartu Stok & Log Aktivitas.`
+                ? `${diffs.length} material terdeteksi berselisih. Penyesuaian dicatat di Kartu Stok & Log Aktivitas.`
                 : "Sesi kembali ke status Penghitungan."}
             </DialogDescription>
           </DialogHeader>
           <Textarea
             data-testid="opname-decision-note"
-            placeholder={decide === "approve" ? "Catatan verifikasi (opsional)" : "Alasan hitung ulang"}
+            placeholder={decide === "approve" ? "Catatan verifikasi (opsional)" : "Alasan cek ulang"}
             value={decisionNote}
             onChange={(e) => setDecisionNote(e.target.value)}
           />
